@@ -90,9 +90,18 @@ def _search(from_code, to_code, date, user_data_dir):
                 if not _wait_list(page, 30):
                     _diagnose(page, from_code, to_code, date)
             texts = _scroll_all(page)
-            flights = [_row(t) for t in texts]
-            flights = [f for f in flights if f and f["price"]]
-            flights.sort(key=lambda x: x["dep"])
+            rows = [_row(t) for t in texts]
+            flights = [f for f in rows if f and f["price"]]
+            # 共享航班去重：同一架飞机（起飞/到达时刻 + 起降机场完全相同）
+            # 会被多家航司以不同航班号同时销售（页面标「共享」），
+            # 实测 CTU→CAN 58 行里 25 行是共享，导致班次数量虚高。
+            # 按实际航班归并，保留最低价那条（监控目的就是找便宜票）。
+            best = {}
+            for f in flights:
+                key = (f["dep"], f["arr"], f["dep_ap"], f["arr_ap"])
+                if key not in best or f["price"] < best[key]["price"]:
+                    best[key] = f
+            flights = sorted(best.values(), key=lambda x: x["dep"])
             if not flights:
                 # 有数据行但全被过滤 = 该日只有中转/经停，明确告知而非报渲染失败
                 if texts:
