@@ -1,5 +1,6 @@
 """企业微信群机器人 webhook 通知（出站 HTTPS POST，无需公网回调）。"""
 import logging
+import re
 
 import httpx
 
@@ -7,6 +8,51 @@ LOG = logging.getLogger("notify")
 
 # 平台 → (中文名, 价格口径)：携程列表是含税「起」价，飞猪标注不含税费
 _PLAT = {"ctrip": ("携程", "含税"), "fliggy": ("飞猪", "不含税")}
+
+
+def _norm_time(s) -> str:
+    """起降时刻规范化：'8:15' / '08:15' 统一成 '08:15'。"""
+    t = str(s or "").strip()
+    m = re.match(r"^(\d{1,2}):(\d{2})", t)
+    return f"{int(m.group(1)):02d}:{m.group(2)}" if m else t
+
+
+def _norm_ap(s) -> str:
+    """机场文本规范化：去掉空格/换行/不换行空格等渲染差异。"""
+    return re.sub(r"[\s\u00a0\u3000]+", "", str(s or ""))
+
+
+def flight_key(rec: dict) -> tuple:
+    """同一实际航班的比对键：起降时刻 + 起降机场。"""
+    return (_norm_time(rec.get("dep")), _norm_time(rec.get("arr")),
+            _norm_ap(rec.get("dep_ap")), _norm_ap(rec.get("arr_ap")))
+
+
+def prev_index(prev: list) -> tuple:
+    """把上次快照建成索引：(精确 4 元组 → 价, 起降时刻 → 最低价)。
+
+    精确键优先；机场名两次渲染文本有微调时（航站楼写法、空格等），
+    退化为「同一对起降时刻」比对，避免所有航班被误判成新航班。
+    """
+    exact, loose = {}, {}
+    for p in prev or []:
+        pr = p.get("price")
+        if pr is None:
+            continue
+        k = flight_key(p)
+        if k not in exact:
+            exact[k] = pr
+        if k[:2] not in loose or pr < loose[k[:2]]:
+            loose[k[:2]] = pr
+    return exact, loose
+
+
+def old_price(rec: dict, exact: dict, loose: dict):
+    """本次航班在上次快照中的价格；找不到返回 None。"""
+    k = flight_key(rec)
+    if k in exact:
+        return exact[k]
+    return loose.get(k[:2])
 
 
 class Notifier:
@@ -54,9 +100,7 @@ class Notifier:
         lines = []
         # 上次同一实际航班（起降时刻 + 机场）的价，标出 ↓/↑/🆕。
         # 键不用航班号：共享航班去重后保留最低价那条，航班号会随价格切换。
-        prev_map = {(p.get("dep"), p.get("arr"), p.get("dep_ap"),
-                     p.get("arr_ap")): p.get("price")
-                    for p in (prev or [])}
+        exact, loose = prev_index(prev)
         top = sorted(flights, key=lambda f: f["price"])
         changed = 0
         body = []
@@ -65,8 +109,7 @@ class Notifier:
             seg = " ".join(x for x in (f["code"], f.get("airline", "")) if x)
             route2 = f"{_ap(f.get('dep_ap'))} {f['dep']}→" \
                      f"{_ap(f.get('arr_ap'))} {f['arr']}{cross}"
-            old = prev_map.get((f.get("dep"), f.get("arr"),
-                                f.get("dep_ap"), f.get("arr_ap")))
+            old = old_price(f, exact, loose)
             if old is None:
                 tag = " 🆕"
                 changed += 1
@@ -96,10 +139,7 @@ class Notifier:
             head = (f"✈️ 机票价格提醒 {route}\n"
                     f"最低价 ¥{int(old_low)} → **¥{new_low}**（{arrow}）")
         lines.append(head)
-        matched = sum(
-            1 for f in top
-            if (f.get("dep"), f.get("arr"), f.get("dep_ap"),
-                f.get("arr_ap")) in prev_map)
+        matched = sum(1 for f in top if old_price(f, exact, loose) is not None)
         if prev and matched:
             lines.append(f"\n共 {len(top)} 班，其中 {changed} 班价格有变化：")
         else:

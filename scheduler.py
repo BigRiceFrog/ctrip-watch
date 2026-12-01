@@ -13,7 +13,7 @@ import ctrip
 import fliggy
 import session
 import store
-from notify import Notifier
+from notify import Notifier, old_price, prev_index
 from session import LoginRelay
 
 LOG = logging.getLogger("scheduler")
@@ -117,29 +117,34 @@ class Poller:
         low = store.save_results(wid, flights)
         # 按航班比对：同一实际航班（起降时刻 + 机场相同）价格较上次查询
         # 变化达到阈值即推送。不能用航班号比对——共享航班去重后保留的是
-        # 最低价那条，航班号会随价格切换。
-        prev_map = {(p.get("dep"), p.get("arr"), p.get("dep_ap"),
-                     p.get("arr_ap")): p.get("price") for p in prev}
+        # 最低价那条，航班号会随价格切换。键做规范化并支持退化匹配，
+        # 防止机场文案/时刻格式的渲染差异导致全部误判成新航班。
+        exact, loose = prev_index(prev)
         th = max(0.0, notifier.min_change)
         matched = changed = 0
         for f in flights:
-            key = (f.get("dep"), f.get("arr"), f.get("dep_ap"),
-                   f.get("arr_ap"))
-            old = prev_map.get(key)
+            old = old_price(f, exact, loose)
             if old is None:
                 continue
             matched += 1
             if abs(f["price"] - old) >= th:
                 changed += 1
         pushed = False
-        if not prev or matched == 0:
-            # 首次监控，或旧快照缺少到达时刻/机场无法比对（升级后首批）
+        if not prev:
+            # 首次监控：推基线
             pushed = notifier.send(
                 notifier.price_change(watch, None, low, flights, prev))
         elif force or changed:
+            # force=手动点「推送」；changed>0 才说明确有价格变化
             prev_low = min(p["price"] for p in prev)
             pushed = notifier.send(
                 notifier.price_change(watch, prev_low, low, flights, prev))
+        elif matched == 0:
+            LOG.warning("w%d 旧快照与本次结果无法匹配（可比对 0/%d 班），"
+                        "本轮不推送", wid, len(flights))
+        else:
+            LOG.info("w%d 价格无变化（可比对 %d/%d 班），不推送",
+                     wid, matched, len(flights))
         if pushed:
             store.set_push_state(wid, low)
         return {"ok": True, "low": low, "count": len(flights),
