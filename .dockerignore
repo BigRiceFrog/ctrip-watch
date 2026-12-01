@@ -1,0 +1,12 @@
+__pycache__
+*.pyc
+*.pyo
+data/
+user_data/
+*.db
+*.db-journal
+*.png
+.git
+.gitignore
+*.md
+*.tmp

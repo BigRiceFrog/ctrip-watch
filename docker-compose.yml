@@ -1,0 +1,18 @@
+services:
+  ctrip-watch:
+    image: ghcr.io/bigricefrog/ctrip-watch:latest
+    container_name: ctrip-watch
+    ports:
+      - "8800:8800"
+    environment:
+      - TZ=Asia/Shanghai
+      # 页面登录账号密码：在 .env 里设 CTW_USER / CTW_PASSWORD
+      # 不设则默认 admin / admin（仅首次启动建管理员时生效）
+      - USER=${CTW_USER:-admin}
+      - PASSWORD=${CTW_PASSWORD:-admin}
+    volumes:
+      # 登录态、数据库、配置持久化到宿主机，容器重建不丢
+      - ./config.yaml:/app/config.yaml
+      - ./user_data:/app/user_data
+      - ./data:/app/data
+    restart: unless-stopped

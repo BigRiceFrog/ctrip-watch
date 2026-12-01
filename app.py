@@ -1,0 +1,434 @@
+"""ctrip-watch：携程票价监控（多用户：扫码登录 + 查询 + 关注轮询 + 企微通知）。
+
+启动：python app.py   （读 config.yaml 的服务端配置）
+首个管理员：环境变量 USER/PASSWORD（默认 admin/admin，仅用户表为空时生效）；
+之后由管理员在页面新建用户，每用户独立的携程登录态/关注/通知配置。
+"""
+import logging
+import os
+import shutil
+import time
+
+import yaml
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel
+
+import auth
+import ctrip
+import fliggy
+import session
+import store
+from notify import Notifier
+from scheduler import Poller, CRAWLERS
+from session import LoginRelay
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+LOG = logging.getLogger("app")
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+CFG_PATH = os.path.join(ROOT, "config.yaml")
+EXAMPLE = os.path.join(ROOT, "config.yaml.example")
+
+
+def load_config() -> dict:
+    if not os.path.exists(CFG_PATH) and os.path.exists(EXAMPLE):
+        shutil.copyfile(EXAMPLE, CFG_PATH)
+        LOG.info("已按模板生成 config.yaml")
+    try:
+        with open(CFG_PATH, encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    except FileNotFoundError:
+        return {}
+
+
+cfg = load_config()
+store.init()
+store.bootstrap_admin(auth.BOOT_USER, auth.BOOT_PASS)
+relay = LoginRelay(cfg)
+poller = Poller(cfg, relay)
+
+app = FastAPI(title="ctrip-watch")
+
+
+@app.on_event("startup")
+def _startup():
+    poller.start()
+
+
+@app.on_event("shutdown")
+def _shutdown():
+    poller.shutdown()
+
+
+# ---------- 访问鉴权（页面口令）----------
+_OPEN_PATHS = {"/login", "/logout", "/favicon.ico"}
+
+
+@app.middleware("http")
+async def auth_guard(request: Request, call_next):
+    path = request.url.path
+    if path in _OPEN_PATHS:
+        return await call_next(request)
+    user = auth.verify(request.cookies.get(auth.COOKIE, ""))
+    if user:
+        request.state.user = user
+        return await call_next(request)
+    accept = request.headers.get("accept", "")
+    if "text/html" in accept:
+        return RedirectResponse("/login", status_code=302)
+    return JSONResponse({"detail": "未登录"}, status_code=401)
+
+
+def me(request: Request) -> dict:
+    return request.state.user
+
+
+def admin_only(user: dict):
+    if not user.get("is_admin"):
+        raise HTTPException(403, "仅管理员可操作")
+
+
+def _notifier_for(uid: int) -> Notifier:
+    s = store.get_settings(uid)
+    return Notifier({"notify": s})
+
+
+class LoginReq(BaseModel):
+    user: str
+    password: str
+
+
+@app.get("/login")
+def login_page():
+    return FileResponse(os.path.join(ROOT, "web", "login.html"))
+
+
+@app.post("/login")
+def login_submit(req: LoginReq):
+    user = auth.login(req.user, req.password)
+    if not user:
+        LOG.warning("登录失败：user=%r len(pw)=%d", req.user,
+                    len(req.password or ""))
+        raise HTTPException(401, "用户名或密码错误")
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie(auth.COOKIE, auth.make_token(user),
+                    max_age=auth.MAX_AGE, httponly=True, samesite="lax",
+                    path="/")
+    LOG.info("登录成功：%s (uid=%s)", user["username"], user["id"])
+    return resp
+
+
+@app.get("/logout")
+def logout():
+    resp = RedirectResponse("/login", status_code=302)
+    resp.delete_cookie(auth.COOKIE, path="/")
+    return resp
+
+
+# ---------- 页面 ----------
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(ROOT, "web", "index.html"))
+
+
+# ---------- 当前用户 ----------
+@app.get("/api/me")
+def api_me(request: Request):
+    u = me(request)
+    return {"username": u["username"], "is_admin": bool(u["is_admin"])}
+
+
+@app.get("/api/state")
+def api_state(request: Request):
+    u = me(request)
+    uid = u["id"]
+    s = store.get_settings(uid)
+    platforms = {}
+    for p in session.PLATFORMS:
+        st = session.read_state(p, uid)
+        platforms[p] = {"logged_in": bool(st.get("logged_in")),
+                        "saved_at": st.get("saved_at"),
+                        "relay_running": relay.running(p, uid),
+                        "relay_error": relay.errors.get((p, uid), "")}
+    return {"platforms": platforms,
+            "notify_enabled": bool(s["webhook"]),
+            "notify_mock": s["mock"],
+            "interval_minutes": s["interval_minutes"],
+            "server_time": time.time()}
+
+
+# ---------- 扫码登录（按平台 × 用户）----------
+class LoginStartReq(BaseModel):
+    platform: str = "ctrip"
+
+
+@app.post("/api/login/start")
+def api_login_start(req: LoginStartReq, request: Request):
+    try:
+        p = session.valid_platform(req.platform)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"msg": relay.start(p, me(request)["id"])}
+
+
+@app.post("/api/login/stop")
+def api_login_stop(req: LoginStartReq, request: Request):
+    try:
+        p = session.valid_platform(req.platform)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    relay.stop(p, me(request)["id"])
+    return {"ok": True}
+
+
+@app.get("/api/login/shot")
+def api_login_shot(request: Request, platform: str = "ctrip"):
+    try:
+        p = session.valid_platform(platform)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    path = session.shot_path(p, me(request)["id"])
+    if not os.path.exists(path):
+        raise HTTPException(404, "尚未生成截图")
+    return FileResponse(path, media_type="image/png",
+                        headers={"Cache-Control": "no-store"})
+
+
+# ---------- 查询 ----------
+class SearchReq(BaseModel):
+    from_city: str
+    to_city: str
+    date: str
+    platform: str = "ctrip"
+
+
+@app.post("/api/search")
+def api_search(req: SearchReq, request: Request):
+    uid = me(request)["id"]
+    try:
+        p = session.valid_platform(req.platform)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    try:
+        fc = ctrip.resolve_code(req.from_city)
+        tc = ctrip.resolve_code(req.to_city)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    crawler = CRAWLERS[p]
+    try:
+        flights = crawler.search_flights(fc, tc, req.date,
+                                         session.profile_dir(p, uid))
+    except (ctrip.Busy, fliggy.Busy) as e:
+        raise HTTPException(409, str(e))
+    except (ctrip.LoginRequired, fliggy.LoginRequired) as e:
+        raise HTTPException(401, str(e))
+    return {"from": fc, "to": tc, "date": req.date,
+            "platform": p, "flights": flights}
+
+
+# ---------- 关注（按用户隔离）----------
+class WatchReq(BaseModel):
+    from_city: str
+    to_city: str
+    date: str
+    platform: str = "ctrip"
+
+
+@app.post("/api/watches")
+def api_add_watch(req: WatchReq, request: Request):
+    uid = me(request)["id"]
+    try:
+        p = session.valid_platform(req.platform)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    try:
+        fc = ctrip.resolve_code(req.from_city)
+        tc = ctrip.resolve_code(req.to_city)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    wid = store.add_watch(uid, fc, tc, req.date, p)
+    return {"id": wid}
+
+
+@app.get("/api/watches")
+def api_watches(request: Request):
+    return store.list_watches(me(request)["id"])
+
+
+@app.delete("/api/watches/{wid}")
+def api_del_watch(wid: int, request: Request):
+    _owned_watch(request, wid)
+    store.delete_watch(wid, me(request)["id"])
+    return {"ok": True}
+
+
+def _owned_watch(request: Request, wid: int) -> dict:
+    w = store.get_watch(wid, me(request)["id"])
+    if not w:
+        raise HTTPException(404, "关注不存在")
+    return w
+
+
+@app.post("/api/watches/{wid}/check")
+def api_check_watch(wid: int, request: Request):
+    u = me(request)
+    w = _owned_watch(request, wid)
+    if relay.running():
+        raise HTTPException(409, "登录进行中，稍后再查")
+    return poller.check_watch(w, u["id"], _notifier_for(u["id"]))
+
+
+@app.post("/api/watches/{wid}/push")
+def api_push_watch(wid: int, request: Request):
+    """强制推送：立即查询并无视变价阈值推一条当前快照。"""
+    u = me(request)
+    w = _owned_watch(request, wid)
+    if relay.running():
+        raise HTTPException(409, "登录进行中，稍后再查")
+    return poller.check_watch(w, u["id"], _notifier_for(u["id"]),
+                              force=True)
+
+
+@app.get("/api/watches/{wid}/latest")
+def api_latest(wid: int, request: Request):
+    _owned_watch(request, wid)
+    return store.latest_snapshot(wid)
+
+
+@app.get("/api/watches/{wid}/history")
+def api_history(wid: int, request: Request):
+    _owned_watch(request, wid)
+    return store.history(wid)
+
+
+@app.post("/api/notify/test")
+def api_notify_test(request: Request):
+    n = _notifier_for(me(request)["id"])
+    ok = n.send("✅ ctrip-watch 测试消息：通知渠道可用")
+    return {"ok": ok, "mock": n.mock, "enabled": n.enabled}
+
+
+# ---------- 每用户设置（轮询周期 + 企业微信通知）----------
+class ConfigReq(BaseModel):
+    interval_minutes: int | None = None
+    jitter_minutes: int | None = None
+    webhook: str | None = None
+    min_change: float | None = None
+    mock: bool | None = None
+
+
+def _settings_view(uid: int) -> dict:
+    s = store.get_settings(uid)
+    return {"interval_minutes": s["interval_minutes"],
+            "jitter_minutes": s["jitter_minutes"],
+            "webhook": s["webhook"],
+            "min_change": s["min_change"],
+            "mock": s["mock"],
+            "notify_enabled": bool(s["webhook"])}
+
+
+@app.get("/api/config")
+def api_get_config(request: Request):
+    return _settings_view(me(request)["id"])
+
+
+@app.post("/api/config")
+def api_set_config(req: ConfigReq, request: Request):
+    uid = me(request)["id"]
+    kw = {}
+    if req.interval_minutes is not None:
+        kw["interval_minutes"] = max(5, int(req.interval_minutes))
+    if req.jitter_minutes is not None:
+        kw["jitter_minutes"] = max(0, int(req.jitter_minutes))
+    if req.webhook is not None:
+        kw["webhook"] = req.webhook.strip()
+    if req.min_change is not None:
+        kw["min_change"] = max(0.0, float(req.min_change))
+    if req.mock is not None:
+        kw["mock"] = int(bool(req.mock))
+    store.update_settings(uid, **kw)
+    LOG.info("用户 %s 设置已更新", uid)
+    return _settings_view(uid)
+
+
+# ---------- 管理员：用户管理 ----------
+class UserReq(BaseModel):
+    username: str
+    password: str
+    is_admin: bool = False
+
+
+class PassReq(BaseModel):
+    password: str
+
+
+@app.get("/api/users")
+def api_users(request: Request):
+    admin_only(me(request))
+    return store.list_users()
+
+
+@app.post("/api/users")
+def api_add_user(req: UserReq, request: Request):
+    admin_only(me(request))
+    try:
+        uid = store.create_user(req.username, req.password, req.is_admin)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"id": uid}
+
+
+@app.post("/api/users/{uid}/password")
+def api_user_password(uid: int, req: PassReq, request: Request):
+    admin_only(me(request))
+    if not store.get_user(uid):
+        raise HTTPException(404, "用户不存在")
+    try:
+        store.set_password(uid, req.password)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.delete("/api/users/{uid}")
+def api_del_user(uid: int, request: Request):
+    cur = me(request)
+    admin_only(cur)
+    if uid == cur["id"]:
+        raise HTTPException(400, "不能删除自己")
+    target = store.get_user(uid)
+    if not target:
+        raise HTTPException(404, "用户不存在")
+    if target["is_admin"] and store.admin_count() <= 1:
+        raise HTTPException(400, "至少保留一个管理员")
+    store.delete_user(uid)
+    # 清理该用户各平台 profile 与登录截图/状态
+    try:
+        for p in session.PLATFORMS:
+            d = os.path.join(session.USER_DATA_ROOT, f"{p}-{uid}")
+            if os.path.isdir(d):
+                shutil.rmtree(d, ignore_errors=True)
+            for f in (session.shot_path(p, uid), session.state_path(p, uid)):
+                if os.path.exists(f):
+                    os.remove(f)
+    except OSError:
+        pass
+    LOG.info("管理员 %s 删除用户 uid=%s", cur["username"], uid)
+    return {"ok": True}
+
+
+def main():
+    s = cfg.get("server", {}) or {}
+    host = s.get("host", "0.0.0.0")
+    port = int(s.get("port", 8800))
+    LOG.info("ctrip-watch 启动 http://%s:%d  引导管理员：%s",
+             host, port, auth.BOOT_USER)
+    uvicorn.run(app, host=host, port=port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

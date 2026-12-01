@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机票票价监控</title>
+<style>
+:root{--bg:#0f1420;--card:#171e2e;--line:#26304a;--tx:#dfe6f3;--mut:#8b98b8;
+--acc:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);
+font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+header{padding:14px 20px;display:flex;align-items:center;gap:12px;
+border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:17px;margin:0}
+main{max-width:960px;margin:0 auto;padding:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;
+padding:16px;margin-bottom:16px}
+h2{font-size:15px;margin:0 0 10px;color:var(--tx)}
+.chip{font-size:12px;padding:2px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+.chip.ok{color:var(--ok);border-color:var(--ok)}
+.chip.bad{color:var(--bad);border-color:var(--bad)}
+.chip.warn{color:var(--warn);border-color:var(--warn)}
+button{background:var(--acc);color:#fff;border:0;border-radius:6px;
+padding:7px 14px;cursor:pointer;font-size:13px}
+button:hover{filter:brightness(1.15)}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--mut)}
+button.danger{background:transparent;border:1px solid var(--bad);color:var(--bad)}
+input,select{background:#0d1220;border:1px solid var(--line);color:var(--tx);
+border-radius:6px;padding:7px 10px;font-size:13px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mut);font-weight:normal}
+td.price{color:var(--ok);font-weight:600}
+.mut{color:var(--mut);font-size:12px}
+#shot{width:380px;max-width:92vw;border:1px solid var(--line);border-radius:8px;
+background:#fff;margin-top:10px}
+#msg{font-size:13px;color:var(--warn);min-height:18px}
+.low{color:var(--ok);font-weight:600}
+.err{color:var(--bad)}
+svg text{fill:var(--mut);font-size:10px}
+/* 自定义确认框与轻提示 */
+#mask{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;
+z-index:50;align-items:center;justify-content:center;padding:20px}
+#mask.show{display:flex}
+#dlg{background:var(--card);border:1px solid var(--line);border-radius:12px;
+padding:22px 24px;max-width:400px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+#dlg h3{margin:0 0 10px;font-size:15px}
+#dlg p{margin:0 0 18px;color:var(--mut);font-size:13px;word-break:break-all}
+#dlg .btns{display:flex;gap:10px;justify-content:flex-end}
+#toast{position:fixed;right:20px;bottom:20px;background:#1f2a3d;
+border:1px solid var(--line);border-radius:8px;padding:10px 16px;
+font-size:13px;color:var(--tx);box-shadow:0 6px 20px rgba(0,0,0,.4);
+opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:60}
+#toast.show{opacity:1;transform:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>✈️ 机票票价监控</h1>
+  <span class="chip" id="chip-notify">通知：…</span>
+  <span style="flex:1"></span>
+  <span class="chip" id="chip-user">用户：…</span>
+  <a href="/logout" style="color:var(--mut);font-size:13px">退出</a>
+</header>
+<main>
+
+<section>
+  <h2>1. 扫码登录</h2>
+  <div class="row" style="margin-bottom:10px">
+    <button id="tab-ctrip" onclick="setLoginPlat('ctrip')">携程</button>
+    <button id="tab-fliggy" class="ghost" onclick="setLoginPlat('fliggy')">飞猪</button>
+    <span class="chip" id="chip-ctrip">携程：…</span>
+    <span class="chip" id="chip-fliggy">飞猪：…</span>
+  </div>
+  <div class="row">
+    <button onclick="startLogin()">打开扫码登录</button>
+    <button class="ghost" onclick="notifyTest()">测试通知</button>
+    <span id="msg"></span>
+  </div>
+  <img id="shot" style="display:none" alt="登录二维码">
+  <div class="mut" id="shot-hint">选平台→「打开扫码登录」→用手机 App 扫一扫扫码；二维码约 1 分钟刷新，登录后自动保存。两平台可都登录，也可只登一个。</div>
+</section>
+
+<section>
+  <h2>2. 查询航班价格</h2>
+  <div class="row">
+    <select id="plat" onchange="lastSearch=null">
+      <option value="ctrip">携程</option>
+      <option value="fliggy">飞猪</option>
+    </select>
+    <input id="f" placeholder="出发地（城市名或三字码）" value="上海">
+    <input id="t" placeholder="目的地" value="深圳">
+    <input id="d" type="date">
+    <button onclick="doSearch()">查询</button>
+    <button class="ghost" onclick="addWatch()">＋关注该航线</button>
+  </div>
+  <div id="smsg" class="mut"></div>
+  <div style="overflow-x:auto"><table id="sres"></table></div>
+</section>
+
+<section>
+  <h2>3. 关注列表（定时轮询 + 变价通知）</h2>
+  <div style="overflow-x:auto"><table id="wlist"></table></div>
+</section>
+
+<section>
+  <h2>4. 设置</h2>
+  <div class="row" style="margin-bottom:10px">
+    <label class=mut>轮询间隔(分)</label><input id="c-int" type="number" min="5" style="width:90px">
+    <label class=mut>抖动(分)</label><input id="c-jit" type="number" min="0" style="width:70px">
+    <label class=mut>变价阈值(元)</label><input id="c-min" type="number" min="0" step="1" style="width:90px">
+  </div>
+  <div class="row" style="margin-bottom:10px">
+    <label class=mut>企业微信 webhook</label>
+    <input id="c-hook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." style="flex:1;min-width:260px">
+  </div>
+  <div class="row">
+    <label class=mut><input id="c-mock" type="checkbox" style="vertical-align:middle"> 仅打日志不真发(mock)</label>
+    <button onclick="saveConfig()">保存设置</button>
+    <span id="cmsg" class="mut"></span>
+  </div>
+  <div class="mut" style="margin-top:8px">间隔不建议低于 15 分钟，频繁访问会被携程风控。webhook 获取：企业微信群 → 群设置 → 群机器人 → 添加「自定义机器人」。</div>
+</section>
+
+<section id="detail" style="display:none">
+  <h2 id="dtitle">历史</h2>
+  <div id="dchart"></div>
+  <div style="overflow-x:auto"><table id="dlow"></table></div>
+</section>
+
+<section id="admin" style="display:none">
+  <h2>5. 用户管理（管理员）</h2>
+  <div class="row" style="margin-bottom:10px">
+    <input id="nu" placeholder="用户名" style="width:140px">
+    <input id="np" placeholder="密码（≥4位）" style="width:150px">
+    <label class=mut><input id="na" type="checkbox" style="vertical-align:middle"> 管理员</label>
+    <button onclick="addUser()">新建用户</button>
+    <span id="umsg" class="mut"></span>
+  </div>
+  <div style="overflow-x:auto"><table id="ulist"></table></div>
+  <div class="mut" style="margin-top:8px">新用户登录后需自行扫码绑定自己的携程/飞猪账号，关注与通知配置互相隔离。</div>
+</section>
+
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let _dlgResolve=null;
+/* 页面内确认框：不阻塞主线程，定时刷新不会干扰；只有点「确认删除」才返回 true */
+function askConfirm(msg,title='确认删除'){
+  $('dt').textContent=title;$('dm').textContent=msg;
+  $('mask').classList.add('show');
+  return new Promise(res=>{_dlgResolve=res});
+}
+function closeDlg(ok){
+  $('mask').classList.remove('show');
+  const r=_dlgResolve;_dlgResolve=null;
+  if(r)r(!!ok);
+}
+let _toastTimer=null;
+function toast(msg){
+  const t=$('toast');t.textContent=msg;t.classList.add('show');
+  clearTimeout(_toastTimer);
+  _toastTimer=setTimeout(()=>t.classList.remove('show'),3000);
+}
+let lastSearch=null, shotTimer=null, curWatch=null, loginPlat='ctrip';
+const PLATS={ctrip:'携程',fliggy:'飞猪'};
+
+function fmtT(ts){return ts?new Date(ts*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'-'}
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+
+async function j(url,opt){
+  const r=await fetch(url,opt);
+  if(r.status===401&&url!=='/login'){location.href='/login';throw new Error('未登录');}
+  const b=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(b.detail||r.status);
+  return b;
+}
+
+function setLoginPlat(p){
+  loginPlat=p;
+  $('tab-ctrip').className=p==='ctrip'?'':'ghost';
+  $('tab-fliggy').className=p==='fliggy'?'':'ghost';
+  $('msg').textContent='';
+  refreshState();
+}
+
+async function refreshState(){
+  try{
+    const s=await j('/api/state');
+    const P=s.platforms||{};
+    for(const p of ['ctrip','fliggy']){
+      const c=$('chip-'+p); if(!c) continue;
+      const st=P[p]||{};
+      c.textContent=PLATS[p]+'：'+(st.logged_in?'已登录':'未登录');
+      c.className='chip '+(st.logged_in?'ok':'bad');
+    }
+    const cn=$('chip-notify');
+    if(!s.notify_enabled&&!s.notify_mock){cn.textContent='通知：未配置';cn.className='chip warn';}
+    else if(s.notify_mock){cn.textContent='通知：mock';cn.className='chip warn';}
+    else{cn.textContent='通知：企业微信';cn.className='chip ok';}
+    let cp=$('chip-poll');
+    if(!cp){cp=document.createElement('span');cp.className='chip';cp.id='chip-poll';$('chip-notify').after(cp);}
+    cp.textContent=`轮询：${s.interval_minutes} 分钟`;
+    const cur=P[loginPlat]||{};
+    const show=!!cur.relay_running;
+    $('shot').style.display=show?'block':'none';
+    if(show){$('shot').src=`/api/login/shot?platform=${loginPlat}&t=`+Date.now();
+      if(!shotTimer) shotTimer=setInterval(()=>{
+        if($('shot').style.display!=='none')
+          $('shot').src=`/api/login/shot?platform=${loginPlat}&t=`+Date.now();
+      },1500);}
+    if(cur.relay_error)$('msg').textContent=cur.relay_error;
+  }catch(e){}
+}
+
+async function startLogin(){
+  $('msg').textContent='正在打开登录页…';
+  try{const r=await j('/api/login/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform:loginPlat})});$('msg').textContent=r.msg;}
+  catch(e){$('msg').textContent='失败：'+e.message}
+  setTimeout(refreshState,800);
+}
+
+async function notifyTest(){
+  try{const r=await j('/api/notify/test',{method:'POST'});
+    $('msg').textContent=r.ok?(r.mock?'已 mock 推送（见服务端日志）':'测试消息已推送到企业微信群'):'推送失败，检查 webhook';}
+  catch(e){$('msg').textContent='失败：'+e.message}
+}
+
+async function loadConfig(){
+  try{const c=await j('/api/config');
+    $('c-int').value=c.interval_minutes;$('c-jit').value=c.jitter_minutes;
+    $('c-min').value=c.min_change;$('c-hook').value=c.webhook||'';
+    $('c-mock').checked=!!c.mock;}catch(e){}
+}
+
+async function saveConfig(){
+  $('cmsg').textContent='保存中…';
+  const body={interval_minutes:+$('c-int').value||30,jitter_minutes:+$('c-jit').value||0,
+    min_change:+$('c-min').value||0,webhook:$('c-hook').value.trim(),mock:$('c-mock').checked};
+  try{await j('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    $('cmsg').textContent='已保存并生效';refreshState();}
+  catch(e){$('cmsg').textContent='保存失败：'+e.message}
+}
+
+function todayPlus(n){const d=new Date();d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)}
+
+async function doSearch(){
+  const p={from_city:$('f').value.trim(),to_city:$('t').value.trim(),date:$('d').value,platform:$('plat').value};
+  if(!p.date){$('smsg').textContent='选日期';return}
+  $('smsg').textContent='查询中（约 15~90 秒）…';
+  $('sres').innerHTML='';
+  try{
+    const r=await j('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
+    lastSearch=p;
+    $('smsg').textContent=`${PLATS[r.platform]||r.platform} ${r.from}→${r.to} ${r.date}：${r.flights.length} 班`;
+    if(!r.flights.length){$('sres').innerHTML='';return}
+    const low=Math.min(...r.flights.map(f=>f.price));
+    let h='<tr><th>航班</th><th>航司</th><th>起飞→到达</th><th>舱位</th><th>中转</th><th>含税价</th></tr>';
+    for(const f of r.flights){
+      h+=`<tr><td>${esc(f.code)}</td><td>${esc(f.airline)}</td>`+
+         `<td>${f.dep} ${esc(f.dep_ap||'')}→${f.arr}${f.cross?' +1天':''} ${esc(f.arr_ap||'')}</td><td>${esc(f.cabin)}</td>`+
+         `<td>${f.stops?('转'+f.stops):'直飞'}</td>`+
+         `<td class="price">¥${f.price}${f.price===low?' ↓':''}</td></tr>`;
+    }
+    $('sres').innerHTML=h;
+  }catch(e){$('smsg').textContent='查询失败：'+e.message;
+    if(e.message==='401')$('smsg').textContent='查询失败：请先扫码登录';}
+}
+
+async function addWatch(){
+  if(!lastSearch){$('smsg').textContent='先查询一次再关注';return}
+  try{await j('/api/watches',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(lastSearch)});
+    $('smsg').textContent='已关注，定时轮询将自动变价通知';loadWatches();}
+  catch(e){$('smsg').textContent='关注失败：'+e.message}
+}
+
+async function loadWatches(){
+  let ws=[];try{ws=await j('/api/watches')}catch(e){}
+  if(!ws.length){$('wlist').innerHTML='<tr><td class=mut>暂无关注航线，查询后点「＋关注该航线」</td></tr>';return}
+  let h='<tr><th>平台</th><th>ID</th><th>航线</th><th>日期</th><th>最低价</th><th>最近查询</th><th>状态</th><th></th></tr>';
+  for(const w of ws){
+    const st=w.last_error?`<span class=err>${esc(w.last_error)}</span>`:(w.last_check?'正常':'未查');
+    const plat=PLATS[w.platform]||w.platform;
+    h+=`<tr><td>${plat}</td><td>${w.id}</td><td>${w.from_code}→${w.to_code}</td><td>${w.dep_date}</td>`+
+       `<td class=low>${w.last_low?'¥'+Math.round(w.last_low):'-'}</td>`+
+       `<td class=mut>${fmtT(w.last_check)}</td><td class=mut>${st}</td>`+
+       `<td><button class=ghost onclick="checkNow(${w.id})">立即查</button> `+
+       `<button class=ghost onclick="pushNow(${w.id})">推送</button> `+
+       `<button class=ghost onclick="showDetail(${w.id})">历史</button> `+
+       `<button class=danger onclick="delWatch(${w.id})">删</button></td></tr>`;
+  }
+  $('wlist').innerHTML=h;
+}
+
+async function checkNow(id){
+  try{const r=await j(`/api/watches/${id}/check`,{method:'POST'});
+    if(r.ok)alert(`最低价 ¥${r.low}，共 ${r.count} 班${r.pushed?'（已推送通知）':''}`);
+    else alert('查询失败：'+(r.error||''));}
+  catch(e){alert('失败：'+e.message)}
+  loadWatches();
+}
+
+async function pushNow(id){
+  try{const r=await j(`/api/watches/${id}/push`,{method:'POST'});
+    if(r.ok)alert(`已强制推送：最低价 ¥${r.low}，共 ${r.count} 班`+(r.pushed?'':'（推送失败，检查 webhook）'));
+    else alert('查询失败：'+(r.error||''));}
+  catch(e){alert('失败：'+e.message)}
+  loadWatches();
+}
+
+async function delWatch(id){
+  if(!await askConfirm(`删除关注 #${id}？该航线的历史价格也会一并删除。`))return;
+  try{
+    await j(`/api/watches/${id}`,{method:'DELETE'});
+    toast(`已删除关注 #${id}`);
+    loadWatches();
+  }catch(e){ toast('删除失败：'+e.message); }
+}
+
+async function showDetail(id){
+  curWatch=id;$('detail').style.display='block';
+  const [hist,low]=await Promise.all([j(`/api/watches/${id}/history`),j(`/api/watches/${id}/latest`)]);
+  $('dtitle').textContent=`关注 #${id} 最低价走势（${hist.length} 次查询）`;
+  $('dchart').innerHTML=hist.length>1?chart(hist):'<div class=mut>数据点不足</div>';
+  let h='<tr><th>航班</th><th>起飞</th><th>舱位</th><th>价</th></tr>';
+  for(const f of low)h+=`<tr><td>${esc(f.code)}</td><td>${f.dep}</td><td>${esc(f.cabin)}</td><td class=price>¥${f.price}</td></tr>`;
+  $('dlow').innerHTML=h;
+  $('detail').scrollIntoView({behavior:'smooth'});
+}
+
+function chart(pts){
+  const W=560,H=120,P=24;
+  const ys=pts.map(p=>p.low),lo=Math.min(...ys),hi=Math.max(...ys);
+  const x=i=>P+i*(W-2*P)/Math.max(1,pts.length-1);
+  const y=v=>H-P-(hi===lo?0.5:(v-lo)/(hi-lo))*(H-2*P);
+  let d=pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(p.low).toFixed(1)}`).join('');
+  let s=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px">`;
+  s+=`<path d="${d}" fill="none" stroke="#3b82f6" stroke-width="2"/>`;
+  pts.forEach((p,i)=>{if(i===pts.length-1)s+=`<circle cx="${x(i)}" cy="${y(p.low)}" r="3" fill="#22c55e"/>`});
+  s+=`<text x="2" y="${y(hi)+4}">¥${hi}</text><text x="2" y="${y(lo)+4}">¥${lo}</text>`;
+  s+=`<text x="${P}" y="${H-4}">${fmtT(pts[0].t)}</text><text x="${W-P-60}" y="${H-4}">${fmtT(pts[pts.length-1].t)}</text></svg>`;
+  return s;
+}
+
+async function loadMe(){
+  try{const m=await j('/api/me');
+    $('chip-user').textContent='用户：'+m.username+(m.is_admin?'（管理员）':'');
+    if(m.is_admin){$('admin').style.display='block';loadUsers();}}
+  catch(e){}
+}
+
+async function loadUsers(){
+  let us=[];try{us=await j('/api/users')}catch(e){return}
+  let h='<tr><th>ID</th><th>用户名</th><th>角色</th><th>关注数</th><th>创建</th><th></th></tr>';
+  for(const u of us){
+    h+=`<tr><td>${u.id}</td><td>${esc(u.username)}</td>`+
+       `<td>${u.is_admin?'管理员':'普通'}</td><td>${u.watch_count}</td>`+
+       `<td class=mut>${fmtT(u.created_at)}</td>`+
+       `<td><button class=ghost onclick="resetPass(${u.id},'${esc(u.username)}')">重置密码</button> `+
+       (u.is_admin?'':'<button class=danger onclick="delUser('+u.id+',\''+esc(u.username)+'\')">删</button>')+
+       `</td></tr>`;
+  }
+  $('ulist').innerHTML=h;
+}
+
+async function addUser(){
+  $('umsg').textContent='';
+  try{await j('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({username:$('nu').value.trim(),password:$('np').value,is_admin:$('na').checked})});
+    $('umsg').textContent='已创建';$('nu').value='';$('np').value='';$('na').checked=false;loadUsers();}
+  catch(e){$('umsg').textContent='失败：'+e.message}
+}
+
+async function resetPass(id,name){
+  const p=prompt(`为用户「${name}」设置新密码（≥4位）：`);
+  if(p===null)return;
+  try{await j(`/api/users/${id}/password`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:p})});
+    alert('密码已重置');}
+  catch(e){alert('失败：'+e.message)}
+}
+
+async function delUser(id,name){
+  if(!await askConfirm(`删除用户「${name}」及其全部关注数据？此操作不可恢复。`,
+                       '删除用户'))return;
+  try{
+    await j(`/api/users/${id}`,{method:'DELETE'});
+    toast(`已删除用户「${name}」`);
+    loadUsers();
+  }catch(e){ toast('删除失败：'+e.message); }
+}
+
+$('d').value=todayPlus(7);
+refreshState();loadWatches();loadConfig();loadMe();
+setInterval(refreshState,3000);
+setInterval(loadWatches,60000);
+</script>
+<div id="mask">
+  <div id="dlg">
+    <h3 id="dt">确认</h3>
+    <p id="dm"></p>
+    <div class="btns">
+      <button class="ghost" onclick="closeDlg(false)">取消</button>
+      <button class="danger" onclick="closeDlg(true)">确认删除</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+</body>
+</html>

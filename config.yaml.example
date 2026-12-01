@@ -1,0 +1,19 @@
+# ctrip-watch 配置模板：复制为 config.yaml 后按需修改
+server:
+  host: 0.0.0.0        # 绑 0.0.0.0 才能经 DDNS 域名从外网访问
+  port: 8800
+
+ctrip:
+  user_data_dir: user_data/ctrip          # 持久化浏览器 profile（登录态存这里）
+  login_url: https://passport.ctrip.com/user/login
+  login_timeout_s: 600                    # 扫码等待上限（秒）
+
+poll:
+  interval_minutes: 30   # 轮询间隔
+  jitter_minutes: 5      # 随机抖动，避免固定节奏触发风控
+
+notify:
+  type: wecom            # 企业微信群机器人（免费、无额度、出站 HTTPS 即可）
+  webhook: ""            # 群设置→群机器人→添加「自定义机器人」后复制的 URL
+  min_change: 0          # 最低价较上次推送变动 ≥ 该金额（元）才再推；0=有变即推，相同不推
+  mock: false            # true=只打日志不真发（本机验证用）

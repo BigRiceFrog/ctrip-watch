@@ -1,0 +1,215 @@
+"""飞猪 PC 列表页查询：sjipiao.fliggy.com 列表 DOM 解析。
+
+实测：游客态即渲染全量航班（.flight-list-item 172 行），价格取每行
+.J_FlightListPrice 的 ¥数字（页面标注「不含税费」，与携程含税口径不同，
+通知里按平台分别标注）。登录后走同 profile，可享会员价。
+
+每行 innerText 结构（实测稳定）：
+  航班名行 吉祥HO1881 / 厦航MF5739 共享
+  机型行   中型机 321 [共享|经停]
+  起飞时刻 08:15
+  到达时刻 10:35 [第2天]
+  出发机场 虹桥国际机场T2
+  到达机场 宝安国际机场T3
+  [准点率] [时长]
+  价格行   ¥957 4.3折
+  [余票]   订票
+"""
+import logging
+import os
+import re
+import time
+
+from playwright.sync_api import sync_playwright
+
+from ctrip import CITY, resolve_code, LoginRequired, Busy, Blocked
+from session import DESKTOP_UA, PROFILE_LOCK, ROOT
+
+LOG = logging.getLogger("fliggy")
+
+URL_LIST = ("https://sjipiao.fliggy.com/flight_search_result.htm"
+            "?tripType=0&depCity={fc}&arrCity={tc}&depDate={date}"
+            "&depCityName={fn}&arrCityName={tn}")
+
+# 三字码 → 中文名（URL 需要 depCityName；缺省回退用码本身）
+_NAME = {}
+for _n, _c in CITY.items():
+    _NAME.setdefault(_c, _n)
+
+# 航班名行：可选 1-3 汉字航司名 + 航班号（二字/字母数字组合 + 3-4 位）
+_RE_FNO = re.compile(
+    r"([\u4e00-\u9fa5]{1,3})?((?:[A-Z][A-Z0-9]?|\d[A-Z])\d{3,4})")
+_RE_HHMM = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d")
+_RE_PRICE = re.compile(r"¥\s*(\d+)")
+
+_JS_ROWS = "() => [...document.querySelectorAll('.flight-list-item')]" \
+           ".map(el => el.innerText)"
+
+
+def search_flights(from_code: str, to_code: str, date: str,
+                   user_data_dir: str) -> list:
+    """查询某日航线全部航班，返回行列表（按起飞时间排序）。"""
+    if not PROFILE_LOCK.acquire(timeout=5):
+        raise Busy("浏览器正忙（登录或其他查询进行中），稍后再试")
+    try:
+        return _search(from_code, to_code, date, user_data_dir)
+    finally:
+        PROFILE_LOCK.release()
+
+
+def _search(from_code, to_code, date, user_data_dir):
+    os.makedirs(user_data_dir, exist_ok=True)
+    import urllib.parse as up
+    url = URL_LIST.format(
+        fc=from_code, tc=to_code, date=date,
+        fn=up.quote(_NAME.get(from_code, from_code)),
+        tn=up.quote(_NAME.get(to_code, to_code)))
+    LOG.info("GET %s", url)
+    with sync_playwright() as pw:
+        ctx = pw.chromium.launch_persistent_context(
+            user_data_dir=user_data_dir,
+            headless=True,
+            user_agent=DESKTOP_UA,
+            viewport={"width": 1366, "height": 900},
+            locale="zh-CN",
+            timezone_id="Asia/Shanghai",
+            args=["--disable-blink-features=AutomationControlled",
+                 "--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        ctx.add_init_script(
+            "Object.defineProperty(navigator,'webdriver',"
+            "{get:()=>undefined});")
+        try:
+            page = ctx.new_page()
+            page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            if not _wait_list(page, 45):
+                try:
+                    page.reload(wait_until="domcontentloaded", timeout=60000)
+                except Exception:
+                    pass
+                if not _wait_list(page, 30):
+                    _diagnose(page, from_code, to_code, date)
+            texts = _scroll_all(page)
+            flights = [_row(t) for t in texts]
+            flights = [f for f in flights if f and f["price"]]
+            flights.sort(key=lambda x: x["dep"])
+            if not flights:
+                _diagnose(page, from_code, to_code, date)
+            return flights
+        finally:
+            try:
+                ctx.close()
+            except Exception:
+                pass
+
+
+def _wait_list(page, budget_s):
+    """轮询等列表行出现；出现后再等 1.5s 让价格落位。"""
+    t0 = time.time()
+    while time.time() - t0 < budget_s:
+        try:
+            if page.locator(".flight-list-item").count() > 0:
+                page.wait_for_timeout(1500)
+                return True
+        except Exception:
+            pass
+        page.wait_for_timeout(1500)
+    return False
+
+
+def _diagnose(page, from_code, to_code, date):
+    try:
+        body = page.inner_text("body", timeout=5000)[:1500]
+    except Exception:
+        body = ""
+    if "login" in (page.url or "").lower() or "请先登录" in body \
+            or "扫码登录" in body:
+        raise LoginRequired(
+            f"飞猪要求登录：{from_code}→{to_code} {date} 被登录墙拦截，"
+            "请先扫码登录")
+    try:
+        os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
+        page.screenshot(path=os.path.join(ROOT, "data", "blocked-fliggy.png"))
+    except Exception:
+        pass
+    raise Blocked(
+        f"飞猪列表未渲染（{from_code}→{to_code} {date}）：可能触发风控或"
+        "当日无航班；截图已存 data/blocked-fliggy.png，稍后再试")
+
+
+def _scroll_all(page):
+    """滚动加载全部行：数量连续 3 轮不变即到底，返回各行 innerText。"""
+    last, stable = -1, 0
+    for _ in range(25):
+        try:
+            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+        except Exception:
+            break
+        page.wait_for_timeout(1200)
+        try:
+            n = page.locator(".flight-list-item").count()
+        except Exception:
+            break
+        if n == last:
+            stable += 1
+            if stable >= 3:
+                break
+        else:
+            stable = 0
+        last = n
+    try:
+        return page.evaluate(_JS_ROWS)
+    except Exception:
+        return []
+
+
+def _row(text: str):
+    """单行 innerText → 结构化行；解析不出航班号或价格返回 None。"""
+    lines = [l.strip() for l in str(text or "").splitlines() if l.strip()]
+    if not lines:
+        return None
+    code = airline = None
+    times, aps = [], []
+    price = None
+    cabin = ""
+    cross = 0
+    transfer = ""
+    for ln in lines:
+        if code is None:
+            m = _RE_FNO.search(ln)
+            if m and len(ln) <= 16 and "机" not in ln:
+                code = m.group(2)
+                airline = (m.group(1) or "").strip()
+                continue
+        if "机场" in ln and len(aps) < 2:
+            aps.append(ln.replace("\xa0", " ").strip())
+            continue
+        if _RE_HHMM.match(ln) and len(ln) <= 10:
+            times.append(ln[:5])
+            continue
+        pm = _RE_PRICE.search(ln)
+        if pm and price is None:
+            price = int(pm.group(1))
+            dm = re.search(r"(\d+(?:\.\d+)?\s*折|全价|公务|头等)", ln)
+            cabin = dm.group(0).replace(" ", "") if dm else ""
+            continue
+        if "中转" in ln or "经停" in ln:
+            transfer = ln
+        if "第" in ln and "天" in ln:
+            cross = 1
+    if not code or not price or len(times) < 2:
+        return None
+    dep, arr = times[0], times[1]
+    return {
+        "code": code,
+        "airline": airline or "",
+        "dep": dep,
+        "arr": arr,
+        "cross": cross,
+        "price": price,
+        "cabin": cabin or "—",
+        "stops": 1 if transfer else 0,
+        "transfer": transfer,
+        "dep_ap": aps[0] if aps else "",
+        "arr_ap": aps[1] if len(aps) > 1 else "",
+    }
