@@ -1,23 +1,31 @@
-# 官方 Playwright Python 镜像：自带 Chromium + 系统依赖，支持 amd64 与 arm64
-# 标签必须与 requirements.txt 里的 playwright 版本一致，否则浏览器会重复下载
-FROM mcr.microsoft.com/playwright/python:v1.65.2-noble
+# 精简镜像：只用 Chromium（不需要 Firefox/WebKit），体积约 1GB
+# （官方 playwright 全功能镜像约 2.7GB）
+FROM python:3.12-slim
 
-# 国内本地构建时可取消下面两行注释以使用镜像源（GitHub Actions 构建无需）
+# 国内本地构建时可取消下面两行注释以使用镜像源（GitHub Actions 无需）
 # ENV PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 # ENV PIP_TRUSTED_HOST=mirrors.aliyun.com
 
+ENV TZ=Asia/Shanghai \
+    PYTHONUNBUFFERED=1
+
 WORKDIR /app
 
-# 先拷依赖文件，利用 Docker 层缓存：依赖不变则后续 COPY 不会重建这层
+# 先装依赖：pip 包 + Chromium 及其系统库，并清理 apt 缓存
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+ && playwright install --with-deps chromium \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends tzdata \
+ && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
+ && echo $TZ > /etc/timezone \
+ && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-# 再拷源码（改动频繁，放最后）
+# 再拷源码（改动频繁，放最后以复用上面这层缓存）
 COPY *.py ./
 COPY web ./web
 COPY config.yaml.example ./
 
 EXPOSE 8800
-ENV TZ=Asia/Shanghai
 
 CMD ["python", "app.py"]

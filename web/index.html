@@ -28,6 +28,10 @@ button.ghost{background:transparent;border:1px solid var(--line);color:var(--mut
 button.danger{background:transparent;border:1px solid var(--bad);color:var(--bad)}
 input,select{background:#0d1220;border:1px solid var(--line);color:var(--tx);
 border-radius:6px;padding:7px 10px;font-size:13px}
+/* 日期框：点任意位置弹日历，图标在深色背景下可见 */
+input[type=date]{cursor:pointer}
+input[type=date]::-webkit-calendar-picker-indicator{filter:invert(.8);
+cursor:pointer;opacity:1}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
@@ -92,7 +96,7 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
     </select>
     <input id="f" placeholder="出发地（城市名或三字码）" value="上海">
     <input id="t" placeholder="目的地" value="深圳">
-    <input id="d" type="date">
+    <input id="d" type="date" onclick="try{this.showPicker()}catch(e){}" title="点击选择日期">
     <button onclick="doSearch()">查询</button>
     <button class="ghost" onclick="addWatch()">＋关注该航线</button>
   </div>
@@ -244,7 +248,9 @@ async function saveConfig(){
   catch(e){$('cmsg').textContent='保存失败：'+e.message}
 }
 
-function todayPlus(n){const d=new Date();d.setDate(d.getDate()+n);return d.toISOString().slice(0,10)}
+function todayPlus(n){const d=new Date();d.setDate(d.getDate()+n);
+  const p=x=>String(x).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`}
 
 async function doSearch(){
   const p={from_city:$('f').value.trim(),to_city:$('t').value.trim(),date:$('d').value,platform:$('plat').value};

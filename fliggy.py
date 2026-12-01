@@ -94,6 +94,11 @@ def _search(from_code, to_code, date, user_data_dir):
             flights = [f for f in flights if f and f["price"]]
             flights.sort(key=lambda x: x["dep"])
             if not flights:
+                # 有数据行但全被过滤 = 该日只有中转/经停，明确告知而非报渲染失败
+                if texts:
+                    raise Blocked(
+                        f"{from_code}→{to_code} {date} 无直飞航班"
+                        f"（共 {len(texts)} 班均为中转/经停）")
                 _diagnose(page, from_code, to_code, date)
             return flights
         finally:
@@ -164,23 +169,32 @@ def _scroll_all(page):
 
 
 def _row(text: str):
-    """单行 innerText → 结构化行；解析不出航班号或价格返回 None。"""
-    lines = [l.strip() for l in str(text or "").splitlines() if l.strip()]
+    """单行 innerText → 结构化行；只保留直飞，中转/经停行一律丢弃。
+
+    实测中转行特征（与直飞行明显不同）：
+      - 两个航班号（如 春秋9C6409 + 东海DZ6256）
+      - 四个时刻（去程起降 + 转机段起降）
+      - 机场栏中间夹中转城市（如「遵义中转」）
+      - 价格行额外带「机建燃油」
+    早期只取前两个时刻，导致中转被当成 07:10→10:15 的直飞（真实到达是
+    19:00），既错价又错时间。现在按上述特征显式排除。
+    """
+    raw = str(text or "")
+    # 含中转/经停字样的直接排除（经停虽同一航班，但不是真直飞）
+    if "中转" in raw or "经停" in raw:
+        return None
+    lines = [l.strip() for l in raw.splitlines() if l.strip()]
     if not lines:
         return None
-    code = airline = None
-    times, aps = [], []
+    codes, times, aps = [], [], []
     price = None
     cabin = ""
     cross = 0
-    transfer = ""
     for ln in lines:
-        if code is None:
-            m = _RE_FNO.search(ln)
-            if m and len(ln) <= 16 and "机" not in ln:
-                code = m.group(2)
-                airline = (m.group(1) or "").strip()
-                continue
+        m = _RE_FNO.search(ln)
+        if m and len(ln) <= 16 and "机" not in ln:
+            codes.append((m.group(2), (m.group(1) or "").strip()))
+            continue
         if "机场" in ln and len(aps) < 2:
             aps.append(ln.replace("\xa0", " ").strip())
             continue
@@ -193,23 +207,25 @@ def _row(text: str):
             dm = re.search(r"(\d+(?:\.\d+)?\s*折|全价|公务|头等)", ln)
             cabin = dm.group(0).replace(" ", "") if dm else ""
             continue
-        if "中转" in ln or "经停" in ln:
-            transfer = ln
         if "第" in ln and "天" in ln:
             cross = 1
-    if not code or not price or len(times) < 2:
+    # 直飞必须恰好 1 个航班号、2 个时刻、2 个机场
+    if len(codes) != 1 or len(times) != 2 or len(aps) != 2:
         return None
-    dep, arr = times[0], times[1]
+    if not price:
+        return None
+    code, airline = codes[0]
+    dep, arr = times
     return {
         "code": code,
-        "airline": airline or "",
+        "airline": airline,
         "dep": dep,
         "arr": arr,
         "cross": cross,
         "price": price,
         "cabin": cabin or "—",
-        "stops": 1 if transfer else 0,
-        "transfer": transfer,
-        "dep_ap": aps[0] if aps else "",
-        "arr_ap": aps[1] if len(aps) > 1 else "",
+        "stops": 0,
+        "transfer": "",
+        "dep_ap": aps[0],
+        "arr_ap": aps[1],
     }
