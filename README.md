@@ -20,6 +20,7 @@ ghcr.io/bigricefrog/ctrip-watch:latest
 
 ```bash
 mkdir -p /opt/ctrip-watch && cd /opt/ctrip-watch
+touch config.yaml          # 必须先有文件，否则 -v 会把它创建成目录
 
 docker run -d --name ctrip-watch \
   -p 8800:8800 \
@@ -43,6 +44,7 @@ docker run -d --name ctrip-watch \
 echo "CTW_USER=你的用户名" > .env
 echo "CTW_PASSWORD=你的密码" >> .env
 
+touch config.yaml          # 必须先有文件，否则挂载会变成目录
 docker compose up -d
 ```
 
