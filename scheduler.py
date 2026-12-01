@@ -112,19 +112,34 @@ class Poller:
         if not flights:
             store.mark_check(wid, "无航班数据")
             return {"ok": False, "error": "empty"}
-        # 先取上一次快照（save 之后就被新批次覆盖了），用于逐班涨跌对比
+        # 先取上一次快照（save 之后就被新批次覆盖了）
         prev = store.latest_snapshot(wid)
         low = store.save_results(wid, flights)
-        st = store.get_push_state(wid)
-        last_push = st["last_push_low"] if st else None
+        # 按航班比对：同一实际航班（起降时刻 + 机场相同）价格较上次查询
+        # 变化达到阈值即推送。不能用航班号比对——共享航班去重后保留的是
+        # 最低价那条，航班号会随价格切换。
+        prev_map = {(p.get("dep"), p.get("arr"), p.get("dep_ap"),
+                     p.get("arr_ap")): p.get("price") for p in prev}
+        th = max(0.0, notifier.min_change)
+        matched = changed = 0
+        for f in flights:
+            key = (f.get("dep"), f.get("arr"), f.get("dep_ap"),
+                   f.get("arr_ap"))
+            old = prev_map.get(key)
+            if old is None:
+                continue
+            matched += 1
+            if abs(f["price"] - old) >= th:
+                changed += 1
         pushed = False
-        if last_push is None:
+        if not prev or matched == 0:
+            # 首次监控，或旧快照缺少到达时刻/机场无法比对（升级后首批）
             pushed = notifier.send(
                 notifier.price_change(watch, None, low, flights, prev))
-        elif force or (low != last_push
-                       and abs(low - last_push) >= notifier.min_change):
+        elif force or changed:
+            prev_low = min(p["price"] for p in prev)
             pushed = notifier.send(
-                notifier.price_change(watch, last_push, low, flights, prev))
+                notifier.price_change(watch, prev_low, low, flights, prev))
         if pushed:
             store.set_push_state(wid, low)
         return {"ok": True, "low": low, "count": len(flights),

@@ -51,21 +51,11 @@ class Notifier:
         label, basis = _PLAT.get(plat, ("携程", "含税"))
         route = (f"[{label}] {watch['from_code']}→{watch['to_code']} "
                  f"{watch['dep_date']}（{basis}）")
-        if old_low is None:
-            head = f"✈️ 开始监控 {route}\n当前最低价 **¥{new_low}**"
-        else:
-            diff = new_low - int(old_low)
-            if diff < 0:
-                arrow = f"🔻降 ¥{-diff}"
-            elif diff > 0:
-                arrow = f"🔺涨 ¥{diff}"
-            else:
-                arrow = "无变化"
-            head = (f"✈️ 机票价格提醒 {route}\n"
-                    f"最低价 ¥{int(old_low)} → **¥{new_low}**（{arrow}）")
-        lines = [head]
-        # 上次同航班的价：按「航班号+起飞时刻」对齐，标出↓/↑/新增
-        prev_map = {(p.get("code"), p.get("dep")): p.get("price")
+        lines = []
+        # 上次同一实际航班（起降时刻 + 机场）的价，标出 ↓/↑/🆕。
+        # 键不用航班号：共享航班去重后保留最低价那条，航班号会随价格切换。
+        prev_map = {(p.get("dep"), p.get("arr"), p.get("dep_ap"),
+                     p.get("arr_ap")): p.get("price")
                     for p in (prev or [])}
         top = sorted(flights, key=lambda f: f["price"])
         changed = 0
@@ -75,7 +65,8 @@ class Notifier:
             seg = " ".join(x for x in (f["code"], f.get("airline", "")) if x)
             route2 = f"{_ap(f.get('dep_ap'))} {f['dep']}→" \
                      f"{_ap(f.get('arr_ap'))} {f['arr']}{cross}"
-            old = prev_map.get((f["code"], f["dep"]))
+            old = prev_map.get((f.get("dep"), f.get("arr"),
+                                f.get("dep_ap"), f.get("arr_ap")))
             if old is None:
                 tag = " 🆕"
                 changed += 1
@@ -88,7 +79,28 @@ class Notifier:
             else:
                 tag = ""
             body.append(f"> {seg} {route2} ¥{f['price']}{tag} {f['cabin']}")
-        if prev:
+        # 标题放在统计之后构造：最低价没变但个别航班变了时，
+        # 不能写「无变化」，否则与「N 班有变化」自相矛盾
+        if old_low is None:
+            head = f"✈️ 开始监控 {route}\n当前最低价 **¥{new_low}**"
+        else:
+            diff = new_low - int(old_low)
+            if diff < 0:
+                arrow = f"🔻降 ¥{-diff}"
+            elif diff > 0:
+                arrow = f"🔺涨 ¥{diff}"
+            elif changed:
+                arrow = f"{changed} 班价格有变化"
+            else:
+                arrow = "无变化"
+            head = (f"✈️ 机票价格提醒 {route}\n"
+                    f"最低价 ¥{int(old_low)} → **¥{new_low}**（{arrow}）")
+        lines.append(head)
+        matched = sum(
+            1 for f in top
+            if (f.get("dep"), f.get("arr"), f.get("dep_ap"),
+                f.get("arr_ap")) in prev_map)
+        if prev and matched:
             lines.append(f"\n共 {len(top)} 班，其中 {changed} 班价格有变化：")
         else:
             lines.append(f"\n全部 {len(top)} 班（按价格排序）：")

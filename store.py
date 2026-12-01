@@ -82,6 +82,9 @@ def init():
             watch_id INTEGER NOT NULL,
             flight_no TEXT NOT NULL,
             dep_time TEXT,
+            arr_time TEXT,
+            dep_ap TEXT,
+            arr_ap TEXT,
             price REAL NOT NULL,
             cabin TEXT,
             captured_at REAL NOT NULL
@@ -101,6 +104,11 @@ def init():
         if "platform" not in cols:
             c.execute("ALTER TABLE watches ADD COLUMN platform TEXT "
                       "NOT NULL DEFAULT 'ctrip'")
+        # 旧库迁移：points 补到达时刻/机场，用于按「实际航班」比对价格
+        pcols = [r["name"] for r in c.execute("PRAGMA table_info(points)")]
+        for col in ("arr_time", "dep_ap", "arr_ap"):
+            if col not in pcols:
+                c.execute(f"ALTER TABLE points ADD COLUMN {col} TEXT")
 
 
 def bootstrap_admin(username: str, password: str):
@@ -290,10 +298,12 @@ def save_results(wid: int, flights: list) -> float:
     ts = time.time()
     with _LOCK, _conn() as c:
         c.executemany(
-            "INSERT INTO points(watch_id,flight_no,dep_time,price,cabin,"
-            "captured_at) VALUES(?,?,?,?,?,?)",
-            [(wid, f["code"], f["dep"], f["price"], f["cabin"], ts)
-             for f in flights])
+            "INSERT INTO points(watch_id,flight_no,dep_time,arr_time,"
+            "dep_ap,arr_ap,price,cabin,captured_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            [(wid, f["code"], f["dep"], f.get("arr", ""),
+              f.get("dep_ap", ""), f.get("arr_ap", ""),
+              f["price"], f["cabin"], ts) for f in flights])
         low = min(f["price"] for f in flights)
         c.execute("UPDATE watches SET last_check=?, last_low=?, "
                   "last_error=NULL WHERE id=?", (ts, low, wid))
@@ -308,7 +318,8 @@ def latest_snapshot(wid: int) -> list:
         if not r or not r["t"]:
             return []
         rows = c.execute(
-            "SELECT flight_no code, dep_time dep, price, cabin "
+            "SELECT flight_no code, dep_time dep, arr_time arr, "
+            "dep_ap, arr_ap, price, cabin "
             "FROM points WHERE watch_id=? AND captured_at=? "
             "ORDER BY price", (wid, r["t"])).fetchall()
         return [dict(x) for x in rows]
