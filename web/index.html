@@ -330,8 +330,14 @@ async function showDetail(id){
   const [hist,low]=await Promise.all([j(`/api/watches/${id}/history`),j(`/api/watches/${id}/latest`)]);
   $('dtitle').textContent=`关注 #${id} 最低价走势（${hist.length} 次查询）`;
   $('dchart').innerHTML=hist.length>1?chart(hist):'<div class=mut>数据点不足</div>';
-  let h='<tr><th>航班</th><th>起飞</th><th>舱位</th><th>价</th></tr>';
-  for(const f of low)h+=`<tr><td>${esc(f.code)}</td><td>${f.dep}</td><td>${esc(f.cabin)}</td><td class=price>¥${f.price}</td></tr>`;
+  let h='<tr><th>航班</th><th>起飞</th><th>到达</th><th>舱位</th><th>价</th></tr>';
+  for(const f of low){
+    const cross=(f.arr&&f.dep&&f.arr<f.dep)?' +1天':'';
+    h+=`<tr><td>${esc(f.code)}</td>`+
+       `<td>${f.dep} ${esc(f.dep_ap||'')}</td>`+
+       `<td>${f.arr}${cross} ${esc(f.arr_ap||'')}</td>`+
+       `<td>${esc(f.cabin)}</td><td class=price>¥${f.price}</td></tr>`;
+  }
   $('dlow').innerHTML=h;
   $('detail').scrollIntoView({behavior:'smooth'});
 }
