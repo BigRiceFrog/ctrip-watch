@@ -6,8 +6,12 @@ FROM python:3.12-slim
 # ENV PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 # ENV PIP_TRUSTED_HOST=mirrors.aliyun.com
 
+# PLAYWRIGHT_BROWSERS_PATH 与官方 playwright 镜像保持一致：
+# 旧容器若保留了这个环境变量（Portainer 重建会继承），浏览器也必须装在
+# 同一位置，否则报 Executable doesn't exist at /ms-playwright/...
 ENV TZ=Asia/Shanghai \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 WORKDIR /app
 
@@ -19,10 +23,13 @@ RUN apt-get update \
  && echo $TZ > /etc/timezone \
  && rm -rf /var/lib/apt/lists/*
 
-# 装依赖：pip 包 + Chromium 及其系统库，并清理 apt 缓存
+# 装依赖：pip 包 + Chromium 及其系统库，并清理 apt 缓存。
+# 最后一条 ls 是构建期自检：headless shell 不存在就让构建直接失败，
+# 不要等到部署后查询才暴露缺浏览器。
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
  && playwright install --with-deps chromium \
+ && ls -d /ms-playwright/chromium_headless_shell-* \
  && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
 # 再拷源码（改动频繁，放最后以复用上面这层缓存）
