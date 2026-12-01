@@ -18,7 +18,7 @@ from session import LoginRelay
 
 LOG = logging.getLogger("scheduler")
 
-TICK_MINUTES = 5
+TICK_MINUTES = 1
 
 # 平台 → 爬虫模块（都提供 search_flights(from,to,date,user_data_dir)）
 CRAWLERS = {"ctrip": ctrip, "fliggy": fliggy}
@@ -51,14 +51,22 @@ class Poller:
             watches = store.list_watches(uid)
             if not watches:
                 continue
-            # 按用户周期：now - last_poll >= interval*60 + jitter*60 才执行
-            due_at = s["last_poll"] + s["interval_minutes"] * 60 \
-                     + random.uniform(0, max(1, s["jitter_minutes"]) * 60)
+            # 按用户周期：now - last_poll >= interval + jitter 才执行。
+            # 抖动必须由 last_poll 派生（而不是每 tick 重新随机），
+            # 否则每次 tick 的到点时间都在漂移，实际执行会被无限推迟。
+            jit = random.Random(f"{uid}:{int(s['last_poll'])}").uniform(
+                0, max(0, s["jitter_minutes"]) * 60)
+            due_at = s["last_poll"] + s["interval_minutes"] * 60 + jit
             if now < due_at:
+                LOG.debug("用户 %s 未到轮询时间，还剩 %.0f 秒",
+                          u["username"], due_at - now)
                 continue
             if self.relay.running():
                 LOG.info("有登录进行中，本轮跳过用户 %s", u["username"])
                 continue
+            LOG.info("开始轮询用户 %s：%d 条关注，间隔 %d±%d 分钟",
+                     u["username"], len(watches), s["interval_minutes"],
+                     s["jitter_minutes"])
             notifier = Notifier({"notify": {
                 "webhook": s["webhook"],
                 "min_change": s["min_change"],
