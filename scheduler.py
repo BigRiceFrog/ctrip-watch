@@ -112,17 +112,19 @@ class Poller:
         if not flights:
             store.mark_check(wid, "无航班数据")
             return {"ok": False, "error": "empty"}
+        # 先取上一次快照（save 之后就被新批次覆盖了），用于逐班涨跌对比
+        prev = store.latest_snapshot(wid)
         low = store.save_results(wid, flights)
         st = store.get_push_state(wid)
         last_push = st["last_push_low"] if st else None
         pushed = False
         if last_push is None:
             pushed = notifier.send(
-                notifier.price_change(watch, None, low, flights))
+                notifier.price_change(watch, None, low, flights, prev))
         elif force or (low != last_push
                        and abs(low - last_push) >= notifier.min_change):
             pushed = notifier.send(
-                notifier.price_change(watch, last_push, low, flights))
+                notifier.price_change(watch, last_push, low, flights, prev))
         if pushed:
             store.set_push_state(wid, low)
         return {"ok": True, "low": low, "count": len(flights),

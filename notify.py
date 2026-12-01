@@ -45,8 +45,8 @@ class Notifier:
         return True
 
     def price_change(self, watch: dict, old_low, new_low: int,
-                     flights: list) -> str:
-        """构造价格变动提醒文本（含平台标注与价格口径）。"""
+                     flights: list, prev: list = None) -> str:
+        """构造价格变动提醒文本（含平台标注、价格口径与逐班涨跌）。"""
         plat = str(watch.get("platform", "ctrip")).lower()
         label, basis = _PLAT.get(plat, ("携程", "含税"))
         route = (f"[{label}] {watch['from_code']}→{watch['to_code']} "
@@ -64,14 +64,35 @@ class Notifier:
             head = (f"✈️ 机票价格提醒 {route}\n"
                     f"最低价 ¥{int(old_low)} → **¥{new_low}**（{arrow}）")
         lines = [head]
+        # 上次同航班的价：按「航班号+起飞时刻」对齐，标出↓/↑/新增
+        prev_map = {(p.get("code"), p.get("dep")): p.get("price")
+                    for p in (prev or [])}
         top = sorted(flights, key=lambda f: f["price"])
-        lines.append(f"\n全部 {len(top)} 班（按价格排序）：")
+        changed = 0
+        body = []
         for f in top:
             cross = "（+1天）" if f.get("cross") else ""
             seg = " ".join(x for x in (f["code"], f.get("airline", "")) if x)
             route2 = f"{_ap(f.get('dep_ap'))} {f['dep']}→" \
                      f"{_ap(f.get('arr_ap'))} {f['arr']}{cross}"
-            lines.append(f"> {seg} {route2} ¥{f['price']} {f['cabin']}")
+            old = prev_map.get((f["code"], f["dep"]))
+            if old is None:
+                tag = " 🆕"
+                changed += 1
+            elif f["price"] < old:
+                tag = f" ↓{int(old - f['price'])}"
+                changed += 1
+            elif f["price"] > old:
+                tag = f" ↑{int(f['price'] - old)}"
+                changed += 1
+            else:
+                tag = ""
+            body.append(f"> {seg} {route2} ¥{f['price']}{tag} {f['cabin']}")
+        if prev:
+            lines.append(f"\n共 {len(top)} 班，其中 {changed} 班价格有变化：")
+        else:
+            lines.append(f"\n全部 {len(top)} 班（按价格排序）：")
+        lines.extend(body)
         lines.append(f"\n{time_str()}")
         return "\n".join(lines)
 
