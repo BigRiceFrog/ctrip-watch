@@ -18,7 +18,7 @@ from session import LoginRelay
 
 LOG = logging.getLogger("scheduler")
 
-TICK_MINUTES = 1
+TICK_MINUTES = 5
 
 # 平台 → 爬虫模块（都提供 search_flights(from,to,date,user_data_dir)）
 CRAWLERS = {"ctrip": ctrip, "fliggy": fliggy}
