@@ -71,13 +71,21 @@ class Poller:
                 "webhook": s["webhook"],
                 "min_change": s["min_change"],
                 "mock": s["mock"]}})
-            for w in watches:
+            for i, w in enumerate(watches):
                 try:
                     self.check_watch(w, uid, notifier)
                 except Exception as e:
                     LOG.warning("用户 %s 关注 %d 查询异常：%s",
                                 u["username"], w["id"], e)
-                time.sleep(random.uniform(3, 8))
+                # 同一轮内多条关注顺序查询（不并发），但每条之间要留足
+                # 真人级间隔：3-8 秒连续查同账号同航线容易被风控判成脚本，
+                # 拉动空列表。携程比飞猪敏感，间隔再拉长一档。
+                if i < len(watches) - 1:
+                    lo, hi = ((30, 60) if w.get("platform") == "ctrip"
+                              else (20, 45))
+                    gap = random.uniform(lo, hi)
+                    LOG.info("下一条关注 %d 秒后查询", int(gap))
+                    time.sleep(gap)
             store.touch_poll(uid)
 
     def check_watch(self, watch: dict, uid: int, notifier: Notifier,
