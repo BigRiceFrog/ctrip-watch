@@ -35,7 +35,10 @@ EXAMPLE = os.path.join(ROOT, "config.yaml.example")
 
 
 def load_config() -> dict:
-    if not os.path.exists(CFG_PATH) and os.path.exists(EXAMPLE):
+    # 文件不存在或是空文件（如 docker 挂载时 touch 出来的）都用模板填充
+    empty = (not os.path.exists(CFG_PATH)
+             or os.path.getsize(CFG_PATH) == 0)
+    if empty and os.path.exists(EXAMPLE):
         shutil.copyfile(EXAMPLE, CFG_PATH)
         LOG.info("已按模板生成 config.yaml")
     try:
