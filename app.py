@@ -30,12 +30,15 @@ logging.basicConfig(
 LOG = logging.getLogger("app")
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-CFG_PATH = os.path.join(ROOT, "config.yaml")
+# 所有持久化数据统一放在 data/ 下，容器只需挂载一个目录
+DATA_DIR = os.path.join(ROOT, "data")
+CFG_PATH = os.path.join(DATA_DIR, "config.yaml")
 EXAMPLE = os.path.join(ROOT, "config.yaml.example")
 
 
 def load_config() -> dict:
-    # 文件不存在或是空文件（如 docker 挂载时 touch 出来的）都用模板填充
+    # 文件不存在或是空文件（如 docker 挂载时创建的空文件）都用模板填充
+    os.makedirs(DATA_DIR, exist_ok=True)
     empty = (not os.path.exists(CFG_PATH)
              or os.path.getsize(CFG_PATH) == 0)
     if empty and os.path.exists(EXAMPLE):

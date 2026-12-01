@@ -19,21 +19,18 @@ ghcr.io/bigricefrog/ctrip-watch:latest
 ### docker run
 
 ```bash
-mkdir -p /opt/ctrip-watch && cd /opt/ctrip-watch
-touch config.yaml          # 必须先有文件，否则 -v 会把它创建成目录
+mkdir -p /opt/ctrip-watch/data && cd /opt/ctrip-watch
 
 docker run -d --name ctrip-watch \
   -p 8800:8800 \
   -e TZ=Asia/Shanghai \
   -e USER=你的用户名 -e PASSWORD=你的密码 \
-  -v $PWD/config.yaml:/app/config.yaml \
-  -v $PWD/user_data:/app/user_data \
   -v $PWD/data:/app/data \
   --restart unless-stopped \
   ghcr.io/bigricefrog/ctrip-watch:latest
 ```
 
-首次启动会自动生成 `/app/config.yaml`（模板），之后再改。
+首次启动会在数据目录自动生成 `config.yaml`（模板）、数据库与登录态。
 
 ### docker compose
 
@@ -44,7 +41,6 @@ docker run -d --name ctrip-watch \
 echo "CTW_USER=你的用户名" > .env
 echo "CTW_PASSWORD=你的密码" >> .env
 
-touch config.yaml          # 必须先有文件，否则挂载会变成目录
 docker compose up -d
 ```
 
@@ -74,13 +70,15 @@ compose 中通过 `CTW_USER` / `CTW_PASSWORD` 传入（避免把宿主机自身�
 
 ## 数据持久化
 
-必须挂载这三个目录，否则容器重建会丢失：
+只需挂载一个目录 `/app/data`，否则容器重建会丢失：
 
 | 路径 | 内容 |
 |---|---|
-| `/app/config.yaml` | 服务端配置 |
-| `/app/user_data` | 携程/飞猪登录态（免重复扫码） |
-| `/app/data` | SQLite 数据库、签名密钥、登录截图 |
+| `/app/data/config.yaml` | 服务端配置 |
+| `/app/data/user_data/` | 携程/飞猪登录态（免重复扫码） |
+| `/app/data/ctrip-watch.db` | SQLite 数据库 |
+| `/app/data/secret.key` | 会话签名密钥 |
+| `/app/data/login-*.png` | 登录二维码截图 |
 
 ## 通知
 

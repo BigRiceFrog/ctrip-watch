@@ -22,7 +22,8 @@ LOG = logging.getLogger("session")
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(ROOT, "data")
-USER_DATA_ROOT = os.path.join(ROOT, "user_data")
+# 浏览器 profile 也放进 data/，容器只需挂载这一个目录
+USER_DATA_ROOT = os.path.join(DATA_DIR, "user_data")
 
 DESKTOP_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
               "AppleWebKit/537.36 (KHTML, like Gecko) "
