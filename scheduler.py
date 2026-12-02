@@ -127,7 +127,9 @@ class Poller:
             if old is None:
                 continue
             matched += 1
-            if abs(f["price"] - old) >= th:
+            # 阈值 0 时 abs(0) >= 0 恒真，必须额外要求价格真变了，
+            # 否则每次轮询（价格完全没变）都会误判成有变化并推送。
+            if f["price"] != old and abs(f["price"] - old) >= th:
                 changed += 1
         pushed = False
         if not prev:
