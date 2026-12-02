@@ -9,7 +9,7 @@ ctrip:
   login_timeout_s: 600                    # 扫码等待上限（秒）
 
 poll:
-  interval_minutes: 30   # 轮询间隔
+  interval_minutes: 300  # 轮询间隔（最低 30 分钟）
   jitter_minutes: 5      # 随机抖动，避免固定节奏触发风控
 
 notify:

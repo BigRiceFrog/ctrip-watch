@@ -19,7 +19,7 @@ DB_PATH = os.path.join(ROOT, "data", "ctrip-watch.db")
 _LOCK = threading.Lock()
 
 DEFAULT_SETTINGS = {"webhook": "", "min_change": 0, "mock": 0,
-                    "interval_minutes": 30, "jitter_minutes": 5}
+                    "interval_minutes": 300, "jitter_minutes": 5}
 
 
 def _conn() -> sqlite3.Connection:
@@ -62,7 +62,7 @@ def init():
             webhook TEXT DEFAULT '',
             min_change REAL DEFAULT 0,
             mock INTEGER DEFAULT 0,
-            interval_minutes INTEGER DEFAULT 30,
+            interval_minutes INTEGER DEFAULT 300,
             jitter_minutes INTEGER DEFAULT 5,
             last_poll REAL DEFAULT 0
         );
@@ -135,7 +135,7 @@ def bootstrap_admin(username: str, password: str):
                 (str(ntf.get("webhook", "") or ""),
                  float(ntf.get("min_change", 0)),
                  int(bool(ntf.get("mock", False))),
-                 int(p.get("interval_minutes", 30)),
+                 int(p.get("interval_minutes", 300)),
                  int(p.get("jitter_minutes", 5)),
                  cur.lastrowid))
         except Exception:

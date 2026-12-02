@@ -347,7 +347,8 @@ def api_set_config(req: ConfigReq, request: Request):
     uid = me(request)["id"]
     kw = {}
     if req.interval_minutes is not None:
-        kw["interval_minutes"] = max(5, int(req.interval_minutes))
+        # 轮询间隔最低 30 分钟（过于频繁易触发携程风控）
+        kw["interval_minutes"] = max(30, int(req.interval_minutes))
     if req.jitter_minutes is not None:
         kw["jitter_minutes"] = max(0, int(req.jitter_minutes))
     if req.webhook is not None:

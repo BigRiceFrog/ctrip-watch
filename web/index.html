@@ -112,7 +112,7 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
 <section>
   <h2>4. 设置</h2>
   <div class="row" style="margin-bottom:10px">
-    <label class=mut>轮询间隔(分)</label><input id="c-int" type="number" min="5" style="width:90px">
+    <label class=mut>轮询间隔(分)</label><input id="c-int" type="number" min="30" style="width:90px">
     <label class=mut>抖动(分)</label><input id="c-jit" type="number" min="0" style="width:70px">
     <label class=mut>变价阈值(元)</label><input id="c-min" type="number" min="0" step="1" style="width:90px">
   </div>
@@ -241,7 +241,7 @@ async function loadConfig(){
 
 async function saveConfig(){
   $('cmsg').textContent='保存中…';
-  const body={interval_minutes:+$('c-int').value||30,jitter_minutes:+$('c-jit').value||0,
+  const body={interval_minutes:Math.max(30,+$('c-int').value||300),jitter_minutes:+$('c-jit').value||0,
     min_change:+$('c-min').value||0,webhook:$('c-hook').value.trim(),mock:$('c-mock').checked};
   try{await j('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     $('cmsg').textContent='已保存并生效';refreshState();}
