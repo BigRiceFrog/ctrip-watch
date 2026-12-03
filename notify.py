@@ -415,23 +415,27 @@ class Notifier:
         label, basis = _PLAT.get(plat, ("携程", "含税"))
         exact, bycode, bygroup = prev_index(prev)
         top = sorted(flights, key=lambda f: f["price"])
-        disp = []
+        rows = []
         for f in top:
             old = old_price(f, exact, bycode, bygroup)
-            tag = ""
+            tag, mag = "", 0.0
             if old is None:
                 if prev:
-                    tag = "🆕"
+                    # 新出现的航班按「变化最大」处理，优先展示
+                    tag, mag = "🆕", 1e9
             elif f["price"] < old:
-                tag = f"↓{int(old - f['price'])}"
+                tag, mag = f"↓{int(old - f['price'])}", old - f["price"]
             elif f["price"] > old:
-                tag = f"↑{int(f['price'] - old)}"
-            if prev and not tag:
-                continue  # 只列有变化的航班
-            disp.append((f, tag))
-        changed = sum(1 for _, t in disp if t)
-        if prev and not disp:
-            disp = [(f, "") for f in top[:8]]  # 强制推送时列最低价前几班
+                tag, mag = f"↑{int(f['price'] - old)}", f["price"] - old
+            rows.append((f, tag, mag))
+        # 有变化的按变化幅度降序；不足 8 条时用价格最低的未变化航班补足，
+        # 超过 8 条则只取变化最大的 8 条（企微图文硬上限 8 条）
+        hot = sorted([r for r in rows if r[1]], key=lambda r: -r[2])
+        cold = [r for r in rows if not r[1]]  # top 已按价格升序
+        changed = len(hot)
+        disp = hot[:8]
+        if len(disp) < 8:
+            disp += cold[:8 - len(disp)]
 
         url = f"{self.web_url}/#watch/{watch['id']}"
 
@@ -450,7 +454,7 @@ class Notifier:
                      else f"↑{diff}" if diff > 0 else "持平")
             head = f"最低价 ¥{int(old_low)} → ¥{new_low}（{arrow}）"
         arts = []
-        for i, (f, tag) in enumerate(disp[:8]):
+        for i, (f, tag, _mag) in enumerate(disp[:8]):
             cross = " +1天" if f.get("cross") else ""
             name = f.get("airline", "") or ""
             d, a = _ap(f.get("dep_ap")), _ap(f.get("arr_ap"))
