@@ -17,8 +17,10 @@ WORKDIR /app
 
 # libatomic1：Playwright 的 driver(node) 必需，slim 镜像默认没有，
 # 缺了连 `playwright install` 都跑不起来（exit 127）
+# fonts-wqy-zenhei：通知渲染价格图片需要中文字体，slim 默认没有任何中文字体
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libatomic1 tzdata \
+    fonts-wqy-zenhei \
  && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
  && echo $TZ > /etc/timezone \
  && rm -rf /var/lib/apt/lists/*
