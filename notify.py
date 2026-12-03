@@ -296,30 +296,36 @@ class Notifier:
             head = (f"### ✈️ 机票价格提醒\n**{route}**\n"
                     f"最低价 ¥{int(old_low)} → **¥{new_low}**（{arrow}）")
         lines = [head, ""]
-        # 只列有变化的航班（首次基线除外），每班独立引用块两行显示，
-        # 避免十几班挤成一大段密不透风的文字
-        if old_low is None:
-            shown = rows
-            lines.append(f"共 {len(rows)} 班，按价格排序：")
-        else:
-            shown = [r for r in rows if r[1]]
-            if shown:
-                lines.append(f"共 {len(rows)} 班，其中 **{len(shown)} 班有变化**：")
-            else:
-                lines.append(f"共 {len(rows)} 班，价格均无变化")
-        lines.append("")
-        for f, tag in shown[:12]:
-            seg = " ".join(x for x in (f["code"], f.get("airline", "")) if x)
-            cross = " +1天" if f.get("cross") else ""
-            r2 = (f"{_ap(f.get('dep_ap'))} {f['dep']} → "
-                  f"{_ap(f.get('arr_ap'))} {f['arr']}{cross}")
-            lines.append(f"> **{seg}** ¥{f['price']}{tag}")
-            lines.append(f"> {r2} · {f.get('cabin', '')}")
+        # 信息完整保留：有变化的航班单独成块（两行，涨跌彩色标注），
+        # 无变化的航班按单行列出，既清楚又不至于把消息撑得过长
+        hot = [r for r in rows if r[1]]
+        cold = [r for r in rows if not r[1]]
+        if hot:
+            lines.append(f"**价格有变化（{len(hot)}）**")
+            for f, tag in hot[:12]:
+                seg = " ".join(x for x in (f["code"], f.get("airline", ""))
+                               if x)
+                cross = " +1天" if f.get("cross") else ""
+                r2 = (f"{_ap(f.get('dep_ap'))} {f['dep']} → "
+                      f"{_ap(f.get('arr_ap'))} {f['arr']}{cross}")
+                lines.append(f"> **{seg}** ¥{f['price']}{tag}")
+                lines.append(f"> {r2} · {f.get('cabin', '')}")
+                lines.append("")
+            if len(hot) > 12:
+                lines.append(f"（另有 {len(hot) - 12} 班变化详见网页）")
+                lines.append("")
+        if cold:
+            lines.append(f"**价格无变化（{len(cold)}）**")
             lines.append("")
-        if len(shown) > 12:
-            lines.append(f"其余 {len(shown) - 12} 班变化详见网页")
+            for f, _ in cold:
+                seg = " ".join(x for x in (f["code"], f.get("airline", ""))
+                               if x)
+                cross = " +1天" if f.get("cross") else ""
+                r2 = (f"{_ap(f.get('dep_ap'))} {f['dep']}→"
+                      f"{_ap(f.get('arr_ap'))} {f['arr']}{cross}")
+                lines.append(f"> {seg} · {r2} · ¥{f['price']}")
             lines.append("")
-        lines.append(time_str())
+        lines.append(f"共 {len(rows)} 班，{len(hot)} 班有变化 · {time_str()}")
         return "\n".join(lines)
 
     def push_price_change(self, watch: dict, old_low, new_low,
