@@ -179,13 +179,15 @@ class Notifier:
         # 群机器人也支持 markdown（msgtype=markdown）：选 markdown 时原样发，
         # 上限 4096 字节按 1200 字分段；选 text 时剥离标记（** 和行首 >），
         # 保证转发到个人微信也能正常显示，上限 2048 字节按 600 字分段。
-        if self.msg_type == "markdown":
+        # card 模式下这里只是回退通道，统一按 text 发送。
+        mt = "markdown" if self.msg_type == "markdown" else "text"
+        if mt == "markdown":
             content, size = text, 1200
         else:
             content, size = _strip_md(text), 600
         for i in range(0, len(content), size):
-            body = {"msgtype": self.msg_type,
-                    self.msg_type: {"content": content[i:i + size]}}
+            body = {"msgtype": mt,
+                    mt: {"content": content[i:i + size]}}
             try:
                 r = httpx.post(self.webhook, json=body, timeout=10)
                 j = r.json() if r.headers.get("content-type", "") \
@@ -200,16 +202,17 @@ class Notifier:
 
     def _send_app(self, text: str) -> bool:
         """自建应用发消息：支持 text / markdown（单条 2048 字节上限）。"""
-        content = text if self.msg_type == "markdown" else _strip_md(text)
+        mt = "markdown" if self.msg_type == "markdown" else "text"
+        content = text if mt == "markdown" else _strip_md(text)
         try:
             tok = _app_token(self.corp_id, self.app_secret)
         except Exception as e:
             LOG.error("企业微信应用鉴权失败：%s", e)
             return False
         for i in range(0, len(content), 600):
-            body = {"touser": self.touser, "msgtype": self.msg_type,
+            body = {"touser": self.touser, "msgtype": mt,
                     "agentid": self.agent_id, "safe": 0,
-                    self.msg_type: {"content": content[i:i + 600]}}
+                    mt: {"content": content[i:i + 600]}}
             try:
                 r = httpx.post(_URL_SEND, params={"access_token": tok},
                                json=body, timeout=10)
@@ -358,9 +361,10 @@ class Notifier:
         }
         if self.web_url and watch.get("id"):
             url = f"{self.web_url}/#watch/{watch['id']}"
-            card["jump_list"] = [{"type": 2, "url": url,
+            # type=1 是「跳转 URL」；type=2 是「跳转小程序」且强制要求 appid
+            card["jump_list"] = [{"type": 1, "url": url,
                                   "title": "查看全部航班"}]
-            card["card_action"] = {"type": 2, "url": url}
+            card["card_action"] = {"type": 1, "url": url}
         return card
 
     def push_price_change(self, watch: dict, old_low, new_low,
