@@ -129,11 +129,18 @@ def old_price(rec: dict, exact: dict, bycode: dict, bygroup: dict):
     return bygroup.get(k)
 
 
+_RE_FONT = re.compile(r"</?font[^>]*>")
+
+
 def _strip_md(text: str) -> str:
-    """markdown → 纯文本：去掉 ** 加粗与行首 > 引用，避免个人微信原样显示。"""
+    """markdown → 纯文本：去掉 ** 加粗、<font> 颜色标签、行首 > 与 # 标题。
+
+    个人微信不渲染 markdown，发纯文本前必须先清洗，否则标签会原样显示。
+    """
     out = []
     for ln in str(text or "").splitlines():
-        ln = ln.replace("**", "")
+        ln = _RE_FONT.sub("", ln.replace("**", ""))
+        ln = ln.lstrip("#").strip() if ln.startswith("#") else ln
         if ln.startswith(">"):
             ln = ln.lstrip(">").lstrip()
         out.append(ln)
@@ -263,33 +270,35 @@ class Notifier:
             route2 = f"{_ap(f.get('dep_ap'))} {f['dep']}→" \
                      f"{_ap(f.get('arr_ap'))} {f['arr']}{cross}"
             old = old_price(f, exact, bycode, bygroup)
+            # 涨跌用企微 markdown 支持的字体颜色标注（info 绿 / warning 橙红）
             if old is None:
-                tag = " 🆕"
+                tag = ' <font color="comment">🆕</font>'
                 changed += 1
             elif f["price"] < old:
-                tag = f" ↓{int(old - f['price'])}"
+                tag = f' <font color="info">↓{int(old - f["price"])}</font>'
                 changed += 1
             elif f["price"] > old:
-                tag = f" ↑{int(f['price'] - old)}"
+                tag = f' <font color="warning">↑{int(f["price"] - old)}</font>'
                 changed += 1
             else:
                 tag = ""
-            body.append(f"> {seg} {route2} ¥{f['price']}{tag} {f['cabin']}")
+            body.append(f"> **{seg}**　{route2}　"
+                        f"¥{f['price']}{tag}　{f['cabin']}")
         # 标题放在统计之后构造：最低价没变但个别航班变了时，
         # 不能写「无变化」，否则与「N 班有变化」自相矛盾
         if old_low is None:
-            head = f"✈️ 开始监控 {route}\n当前最低价 **¥{new_low}**"
+            head = f"### ✈️ 开始监控\n**{route}**\n当前最低价 **¥{new_low}**"
         else:
             diff = new_low - int(old_low)
             if diff < 0:
-                arrow = f"🔻降 ¥{-diff}"
+                arrow = f'<font color="info">🔻降 ¥{-diff}</font>'
             elif diff > 0:
-                arrow = f"🔺涨 ¥{diff}"
+                arrow = f'<font color="warning">🔺涨 ¥{diff}</font>'
             elif changed:
                 arrow = f"{changed} 班价格有变化"
             else:
                 arrow = "无变化"
-            head = (f"✈️ 机票价格提醒 {route}\n"
+            head = (f"### ✈️ 机票价格提醒\n**{route}**\n"
                     f"最低价 ¥{int(old_low)} → **¥{new_low}**（{arrow}）")
         lines.append(head)
         matched = sum(
