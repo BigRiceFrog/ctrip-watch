@@ -11,11 +11,16 @@ import socket
 import struct
 import xml.etree.ElementTree as ET
 
-from Crypto.Cipher import AES
+try:
+    from Crypto.Cipher import AES
+except ImportError:  # 未安装 pycryptodome 时不阻塞主服务启动
+    AES = None
 
 
 class WeComCrypto:
     def __init__(self, token: str, encoding_aes_key: str):
+        if AES is None:
+            raise RuntimeError("缺少依赖 pycryptodome，请先安装")
         self.token = token
         self.key = base64.b64decode(encoding_aes_key + "=")
         if len(self.key) != 32:
