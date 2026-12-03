@@ -115,15 +115,14 @@ class Poller:
         # 先取上一次快照（save 之后就被新批次覆盖了）
         prev = store.latest_snapshot(wid)
         low = store.save_results(wid, flights)
-        # 按航班比对：同一实际航班（起降时刻 + 机场相同）价格较上次查询
-        # 变化达到阈值即推送。不能用航班号比对——共享航班去重后保留的是
-        # 最低价那条，航班号会随价格切换。键做规范化并支持退化匹配，
-        # 防止机场文案/时刻格式的渲染差异导致全部误判成新航班。
-        exact, loose = prev_index(prev)
+        # 按航班比对：同一实际航班（起降时刻 + 机场 + 航班号）价格较上次
+        # 查询变化达到阈值即推送。共享航班会共用「时刻+机场」，所以键里
+        # 必须带航班号，否则组内最低价会被当成每班的上次价，造成假涨跌。
+        exact, bycode, bygroup = prev_index(prev)
         th = max(0.0, notifier.min_change)
         matched = changed = 0
         for f in flights:
-            old = old_price(f, exact, loose)
+            old = old_price(f, exact, bycode, bygroup)
             if old is None:
                 continue
             matched += 1
