@@ -59,7 +59,10 @@ def _font(size: int):
 _LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                          "web", "logos")
 
-_W, _PAD, _ROW = 880, 26, 76
+# 微信把图片消息缩略图固定显示为约 165pt 宽，字号相对图宽越大越清晰。
+# 逻辑宽 480、2 倍超采样到 960 实际像素：缩略图里字号 ≈ 字体px/960*165pt，
+# 48px 字体在缩略图上约 8pt，不用点开也能读；放大查看仍是高清像素。
+_W, _PAD, _ROW = 960, 44, 150
 
 
 def render_price_image(route: str, date: str, label: str, basis: str,
@@ -72,47 +75,48 @@ def render_price_image(route: str, date: str, label: str, basis: str,
     """
     from PIL import Image, ImageDraw
 
-    rows = rows[:12]
-    h = 118 + _ROW * max(1, len(rows)) + 34
+    # 最多 6 行：行数越多图越高，微信缩略图会整体缩小反而更看不清
+    rows = rows[:6]
+    h = 232 + _ROW * max(1, len(rows)) + 56
     img = Image.new("RGB", (_W, h), "#ffffff")
     d = ImageDraw.Draw(img)
-    f_title, f_sub = _font(30), _font(18)
-    f_name, f_meta, f_price, f_tag = (_font(21), _font(17),
-                                      _font(25), _font(18))
-    d.text((_PAD, 26), f"{route}  {date}", font=f_title, fill="#111111")
-    d.text((_PAD, 70), f"{head}", font=f_sub, fill="#666666")
-    d.text((_PAD, 94), f"[{label}{basis}]", font=f_sub, fill="#999999")
-    d.line((0, 116, _W, 116), fill="#eeeeee", width=1)
+    f_title, f_sub = _font(56), _font(32)
+    f_name, f_meta, f_price, f_tag = (_font(46), _font(32),
+                                      _font(54), _font(40))
+    d.text((_PAD, 40), f"{route}  {date}", font=f_title, fill="#111111")
+    d.text((_PAD, 122), f"{head}", font=f_sub, fill="#666666")
+    d.text((_PAD, 172), f"[{label}{basis}]", font=f_sub, fill="#999999")
+    d.line((0, 228, _W, 228), fill="#eeeeee", width=2)
     for i, (code, airline, dap, dep, aap, arr, price, tag, cabin) in enumerate(rows):
-        y = 118 + i * _ROW
+        y = 232 + i * _ROW
         if i:
             d.line((_PAD, y, _W - _PAD, y), fill="#f2f2f2", width=1)
         # 航司 logo（本地文件，缺图则画灰色占位）
         lp = os.path.join(_LOGO_DIR, f"{str(code)[:2].upper()}.png")
         try:
-            lg = Image.open(lp).convert("RGBA").resize((40, 40))
-            img.paste(lg, (_PAD, y + 18), lg)
+            lg = Image.open(lp).convert("RGBA").resize((88, 88))
+            img.paste(lg, (_PAD, y + 31), lg)
         except Exception:
-            d.rounded_rectangle((_PAD, y + 18, _PAD + 40, y + 58),
-                                radius=8, fill="#e8eaee")
-        tx = _PAD + 52
-        d.text((tx, y + 12), f"{code}  {airline}", font=f_name,
+            d.rounded_rectangle((_PAD, y + 31, _PAD + 88, y + 119),
+                                radius=16, fill="#e8eaee")
+        tx = _PAD + 104
+        d.text((tx, y + 24), f"{code}  {airline}", font=f_name,
                fill="#111111")
         cross = " +1天" if str(arr) and str(dep) and str(arr) < str(dep) else ""
-        d.text((tx, y + 40),
-               f"{dap} {dep} → {aap} {arr}{cross} · {cabin}",
+        d.text((tx, y + 88),
+               f"{dap} {dep} → {aap} {arr}{cross}",
                font=f_meta, fill="#666666")
         # 右侧价格与涨跌
         ptxt = f"¥{price}"
         pw = d.textlength(ptxt, font=f_price)
-        d.text((_W - _PAD - pw, y + 12), ptxt, font=f_price,
+        d.text((_W - _PAD - pw, y + 22), ptxt, font=f_price,
                fill="#1a1a1a")
         if tag:
             tw = d.textlength(tag, font=f_tag)
             color = "#0a9d58" if tag.startswith("↓") else (
                 "#d93025" if tag.startswith("↑") else "#8a8a8a")
-            d.text((_W - _PAD - tw, y + 44), tag, font=f_tag, fill=color)
-    d.text((_PAD, h - 26), "ctrip-watch", font=_font(15), fill="#bbbbbb")
+            d.text((_W - _PAD - tw, y + 92), tag, font=f_tag, fill=color)
+    d.text((_PAD, h - 46), "ctrip-watch", font=_font(28), fill="#bbbbbb")
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
@@ -497,7 +501,7 @@ class Notifier:
                 disp.append((f, tag))
             changed = sum(1 for _, t in disp if t)
             if prev and not disp:
-                disp = [(f, "") for f in top[:12]]
+                disp = [(f, "") for f in top[:6]]
             if old_low is None:
                 head = f"开始监控 · 当前最低价 ¥{new_low} · 共 {len(top)} 班"
             else:
