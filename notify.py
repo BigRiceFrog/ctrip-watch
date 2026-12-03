@@ -1,8 +1,7 @@
 """企业微信通知：群机器人 webhook 与自建应用（corpid/secret/agentid）。
 
-两种渠道可任选其一，也可同时配置（都填则两边都发）。自建应用模式支持
-text / markdown 两种消息类型；群机器人模式只用 text，保证转发到个人微信
-也能正常显示。
+两种渠道可任选其一，也可同时配置（都填则两边都发）。消息格式三选一：
+模板卡片（推荐，个人微信也能渲染成 MP 那种卡片）、text、markdown。
 """
 import logging
 import re
@@ -14,6 +13,25 @@ LOG = logging.getLogger("notify")
 
 # 平台 → (中文名, 价格口径)：携程列表是含税「起」价，飞猪标注不含税费
 _PLAT = {"ctrip": ("携程", "含税"), "fliggy": ("飞猪", "不含税")}
+
+# 三字码 → 城市名（仅用于展示，未知码原样显示）
+_CITY = {
+    "CTU": "成都", "TFU": "成都", "ZUH": "珠海", "PEK": "北京", "PKX": "北京",
+    "SHA": "上海", "PVG": "上海", "CAN": "广州", "SZX": "深圳", "HGH": "杭州",
+    "NKG": "南京", "WUH": "武汉", "CSX": "长沙", "CKG": "重庆", "XIY": "西安",
+    "KMG": "昆明", "XMN": "厦门", "TAO": "青岛", "TSN": "天津", "CGO": "郑州",
+    "SYX": "三亚", "HAK": "海口", "DLC": "大连", "SHE": "沈阳", "HRB": "哈尔滨",
+    "CZX": "常州", "WUX": "无锡", "NGB": "宁波", "FOC": "福州", "TNA": "济南",
+    "HFE": "合肥", "LHW": "兰州", "URC": "乌鲁木齐", "LXA": "拉萨", "KWE": "贵阳",
+    "NNG": "南宁", "HET": "呼和浩特", "TYN": "太原", "SJW": "石家庄", "YNT": "烟台",
+    "WEH": "威海", "LYG": "连云港", "XUZ": "徐州", "JJN": "泉州", "SWA": "揭阳",
+    "ZHA": "湛江", "BHY": "北海", "LJG": "丽江", "DLU": "大理", "JHG": "西双版纳",
+    "HKG": "香港", "MFM": "澳门", "TPE": "台北",
+}
+
+
+def _city(code) -> str:
+    return _CITY.get(str(code or "").upper(), str(code or ""))
 
 _URL_TOKEN = "https://qyapi.weixin.qq.com/cgi-bin/gettoken"
 _URL_SEND = "https://qyapi.weixin.qq.com/cgi-bin/message/send"
@@ -120,8 +138,10 @@ class Notifier:
         except (TypeError, ValueError):
             self.agent_id = 0
         self.touser = str(n.get("touser", "") or "").strip() or "@all"
-        mt = str(n.get("msg_type", "text") or "text").strip().lower()
-        self.msg_type = mt if mt in ("text", "markdown") else "text"
+        mt = str(n.get("msg_type", "card") or "card").strip().lower()
+        self.msg_type = mt if mt in ("card", "text", "markdown") else "card"
+        # 站点对外地址（DDNS/反代），用于卡片点击跳转；留空则卡片不带链接
+        self.web_url = str(n.get("web_url", "") or "").strip().rstrip("/")
         self.min_change = float(n.get("min_change", 10))
         # mock=1 时只打日志不真发（本机验证用）
         self.mock = bool(n.get("mock", False))
@@ -263,6 +283,136 @@ class Notifier:
         lines.extend(body)
         lines.append(f"\n{time_str()}")
         return "\n".join(lines)
+
+    # ---------- 模板卡片（MP 同款的企微 template_card）----------
+    def build_card(self, watch: dict, old_low, new_low, flights: list,
+                   prev: list = None) -> dict:
+        """构造 text_notice 模板卡片：标题=城市中文+日期，行=变化航班。
+
+        模板卡片每行只有 key/value 两段文字，放不下航司 logo 图片
+        （企微协议限制）；logo 展示在网页端。卡片可整体点击跳转网页详情。
+        """
+        plat = str(watch.get("platform", "ctrip")).lower()
+        label, basis = _PLAT.get(plat, ("携程", "含税"))
+        exact, bycode, bygroup = prev_index(prev)
+        top = sorted(flights, key=lambda f: f["price"])
+        rows, changed = [], 0
+        for f in top:
+            old = old_price(f, exact, bycode, bygroup)
+            tag = ""
+            if old is None:
+                if prev:
+                    tag, changed = " 🆕", changed + 1
+            elif f["price"] < old:
+                tag = f" ↓{int(old - f['price'])}"
+                changed += 1
+            elif f["price"] > old:
+                tag = f" ↑{int(f['price'] - old)}"
+                changed += 1
+            if prev and not tag:
+                continue  # 卡片只列有变化的航班
+            cross = "（+1天）" if f.get("cross") else ""
+            rows.append({
+                "keyname": str(f["code"])[:14],
+                "value": (f"{_ap(f.get('dep_ap'))} {f['dep']}→"
+                          f"{_ap(f.get('arr_ap'))} {f['arr']}{cross} "
+                          f"¥{f['price']}{tag} {f['cabin']}")[:168]})
+        if prev and not rows:
+            # 强制推送但无变化：列最低价前 10 班，避免空卡片
+            rows = [{"keyname": str(f["code"])[:14],
+                     "value": (f"{_ap(f.get('dep_ap'))} {f['dep']}→"
+                               f"{_ap(f.get('arr_ap'))} {f['arr']} "
+                               f"¥{f['price']} {f['cabin']}")[:168]}
+                    for f in top[:10]]
+        date = str(watch.get("dep_date", ""))
+        title = (f"✈️ {_city(watch['from_code'])}→"
+                 f"{_city(watch['to_code'])} {date[5:] or date}")
+        if old_low is None:
+            desc = f"开始监控 · 最低价 ¥{new_low}"
+            sub = f"[{label}{basis}] 共 {len(top)} 班（首次快照）"
+        else:
+            diff = new_low - int(old_low)
+            arrow = (f"↓{-diff}" if diff < 0
+                     else f"↑{diff}" if diff > 0 else "持平")
+            desc = f"最低价 ¥{int(old_low)} → ¥{new_low}（{arrow}）"
+            sub = (f"[{label}{basis}] 共 {len(top)} 班 · "
+                   f"{changed} 班价格有变化" if changed else
+                   f"[{label}{basis}] 共 {len(top)} 班 · 价格无变化")
+        card = {
+            "card_type": "text_notice",
+            "source": {"desc": "ctrip-watch"},
+            "main_title": {"title": title, "desc": desc},
+            "sub_title_text": sub,
+            "horizontal_content_list": rows[:10],
+        }
+        if self.web_url and watch.get("id"):
+            url = f"{self.web_url}/#watch/{watch['id']}"
+            card["jump_list"] = [{"type": 2, "url": url,
+                                  "title": "查看全部航班与历史走势"}]
+            card["card_action"] = {"type": 2, "url": url}
+        return card
+
+    def push_price_change(self, watch: dict, old_low, new_low,
+                          flights: list, prev: list = None) -> bool:
+        """按配置的格式推送价格提醒：card=模板卡片，其余走长文本。"""
+        if self.msg_type != "card":
+            return self.send(
+                self.price_change(watch, old_low, new_low, flights, prev))
+        card = self.build_card(watch, old_low, new_low, flights, prev)
+        if self.mock:
+            LOG.info("[mock 通知] 模板卡片：%s", card)
+            return True
+        if not self.app_ready and not self.webhook:
+            LOG.warning("未配置通知渠道，跳过推送")
+            return False
+        ok = True
+        if self.app_ready:
+            ok = self._send_app_card(card) and ok
+        if self.webhook:
+            ok = self._send_webhook_card(card) and ok
+        return ok
+
+    def _send_app_card(self, card: dict) -> bool:
+        try:
+            tok = _app_token(self.corp_id, self.app_secret)
+        except Exception as e:
+            LOG.error("企业微信应用鉴权失败：%s", e)
+            return False
+        body = {"touser": self.touser, "msgtype": "template_card",
+                "agentid": self.agent_id, "template_card": card}
+        for attempt in (1, 2):
+            try:
+                r = httpx.post(_URL_SEND, params={"access_token": tok},
+                               json=body, timeout=10)
+                j = r.json()
+                if j.get("errcode") in (40014, 42001) and attempt == 1:
+                    tok = _app_token(self.corp_id, self.app_secret,
+                                     refresh=True)
+                    continue
+                if j.get("errcode") != 0:
+                    LOG.error("企业微信应用卡片推送失败：%s", j)
+                    return False
+                return True
+            except Exception as e:
+                LOG.error("企业微信应用卡片推送异常：%s", e)
+                return False
+        return False
+
+    def _send_webhook_card(self, card: dict) -> bool:
+        """群机器人同样支持 template_card（msgtype=template_card）。"""
+        try:
+            r = httpx.post(self.webhook,
+                           json={"msgtype": "template_card",
+                                 "template_card": card}, timeout=10)
+            j = r.json() if r.headers.get("content-type", "") \
+                .startswith("application/json") else {}
+            if j.get("errcode") != 0:
+                LOG.error("企业微信机器人卡片推送失败：%s", j)
+                return False
+            return True
+        except Exception as e:
+            LOG.error("企业微信机器人卡片推送异常：%s", e)
+            return False
 
 
 def _ap(name: str) -> str:

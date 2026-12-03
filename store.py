@@ -19,7 +19,8 @@ DB_PATH = os.path.join(ROOT, "data", "ctrip-watch.db")
 _LOCK = threading.Lock()
 
 DEFAULT_SETTINGS = {"webhook": "", "corp_id": "", "agent_id": "",
-                    "app_secret": "", "touser": "@all", "msg_type": "text",
+                    "app_secret": "", "touser": "@all", "msg_type": "card",
+                    "web_url": "",
                     "wecom_token": "", "wecom_aes_key": "",
                     "min_change": 0, "mock": 0,
                     "interval_minutes": 300, "jitter_minutes": 5}
@@ -67,7 +68,8 @@ def init():
             agent_id TEXT DEFAULT '',
             app_secret TEXT DEFAULT '',
             touser TEXT DEFAULT '@all',
-            msg_type TEXT DEFAULT 'text',
+            msg_type TEXT DEFAULT 'card',
+            web_url TEXT DEFAULT '',
             min_change REAL DEFAULT 0,
             mock INTEGER DEFAULT 0,
             interval_minutes INTEGER DEFAULT 300,
@@ -124,12 +126,19 @@ def init():
                          ("agent_id", "TEXT DEFAULT ''"),
                          ("app_secret", "TEXT DEFAULT ''"),
                          ("touser", "TEXT DEFAULT '@all'"),
-                         ("msg_type", "TEXT DEFAULT 'text'"),
+                         ("msg_type", "TEXT DEFAULT 'card'"),
+                         ("web_url", "TEXT DEFAULT ''"),
                          ("wecom_token", "TEXT DEFAULT ''"),
                          ("wecom_aes_key", "TEXT DEFAULT ''")):
             if col not in scols:
                 c.execute(
                     f"ALTER TABLE user_settings ADD COLUMN {col} {ddl}")
+                # 一次性迁移：本次升级才加入 card 格式，历史 msg_type='text'
+                # 是当时的唯一默认值而非用户主动选择，统一升级为卡片；
+                # 之后用户再主动选 text 不会再被覆盖
+                if col == "web_url":
+                    c.execute("UPDATE user_settings SET msg_type='card' "
+                              "WHERE msg_type='text'")
 
 
 def bootstrap_admin(username: str, password: str):
@@ -257,6 +266,7 @@ def get_settings(uid: int) -> dict:
 def update_settings(uid: int, **kw):
     fields = {"webhook": str, "corp_id": str, "agent_id": str,
               "app_secret": str, "touser": str, "msg_type": str,
+              "web_url": str,
               "wecom_token": str, "wecom_aes_key": str,
               "min_change": float, "mock": int,
               "interval_minutes": int, "jitter_minutes": int}

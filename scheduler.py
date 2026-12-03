@@ -138,13 +138,13 @@ class Poller:
         pushed = False
         if not prev:
             # 首次监控：推基线
-            pushed = notifier.send(
-                notifier.price_change(watch, None, low, flights, prev))
+            pushed = notifier.push_price_change(watch, None, low,
+                                                flights, prev)
         elif force or changed:
             # force=手动点「推送」；changed>0 才说明确有价格变化
             prev_low = min(p["price"] for p in prev)
-            pushed = notifier.send(
-                notifier.price_change(watch, prev_low, low, flights, prev))
+            pushed = notifier.push_price_change(watch, prev_low, low,
+                                                flights, prev)
         elif matched == 0:
             LOG.warning("w%d 旧快照与本次结果无法匹配（可比对 0/%d 班），"
                         "本轮不推送", wid, len(flights))

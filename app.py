@@ -373,7 +373,18 @@ def api_history(wid: int, request: Request):
 @app.post("/api/notify/test")
 def api_notify_test(request: Request):
     n = _notifier_for(me(request)["id"])
-    ok = n.send("✅ ctrip-watch 测试消息：通知渠道可用")
+    if n.msg_type == "card":
+        # 用一条演示航班渲染真实卡片样式，便于确认格式
+        demo = [{"code": "3U8888", "airline": "四川航空", "dep": "09:00",
+                 "arr": "11:30", "price": 680, "cabin": "经济舱4折",
+                 "dep_ap": "天府国际机场T2", "arr_ap": "金湾机场",
+                 "cross": 0}]
+        prev = [dict(demo[0], price=700)]
+        watch = {"id": 0, "platform": "ctrip", "from_code": "CTU",
+                 "to_code": "ZUH", "dep_date": "2027-02-07"}
+        ok = n.push_price_change(watch, 700, 680, demo, prev)
+    else:
+        ok = n.send("✅ ctrip-watch 测试消息：通知渠道可用")
     return {"ok": ok, "mock": n.mock, "enabled": n.enabled}
 
 
@@ -387,6 +398,7 @@ class ConfigReq(BaseModel):
     app_secret: str | None = None
     touser: str | None = None
     msg_type: str | None = None
+    web_url: str | None = None
     wecom_token: str | None = None
     wecom_aes_key: str | None = None
     min_change: float | None = None
@@ -403,6 +415,7 @@ def _settings_view(uid: int) -> dict:
             "app_secret": s["app_secret"],
             "touser": s["touser"],
             "msg_type": s["msg_type"],
+            "web_url": s["web_url"],
             "wecom_token": s["wecom_token"],
             "wecom_aes_key": s["wecom_aes_key"],
             "min_change": s["min_change"],
@@ -438,7 +451,12 @@ def api_set_config(req: ConfigReq, request: Request):
         kw["touser"] = req.touser.strip() or "@all"
     if req.msg_type is not None:
         mt = req.msg_type.strip().lower()
-        kw["msg_type"] = mt if mt in ("text", "markdown") else "text"
+        kw["msg_type"] = mt if mt in ("card", "text", "markdown") else "card"
+    if req.web_url is not None:
+        u = req.web_url.strip().rstrip("/")
+        if u and not u.startswith(("http://", "https://")):
+            u = "https://" + u
+        kw["web_url"] = u
     if req.wecom_token is not None:
         kw["wecom_token"] = req.wecom_token.strip()
     if req.wecom_aes_key is not None:
