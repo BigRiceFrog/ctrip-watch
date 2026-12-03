@@ -20,6 +20,7 @@ _LOCK = threading.Lock()
 
 DEFAULT_SETTINGS = {"webhook": "", "corp_id": "", "agent_id": "",
                     "app_secret": "", "touser": "@all", "msg_type": "text",
+                    "wecom_token": "", "wecom_aes_key": "",
                     "min_change": 0, "mock": 0,
                     "interval_minutes": 300, "jitter_minutes": 5}
 
@@ -123,7 +124,9 @@ def init():
                          ("agent_id", "TEXT DEFAULT ''"),
                          ("app_secret", "TEXT DEFAULT ''"),
                          ("touser", "TEXT DEFAULT '@all'"),
-                         ("msg_type", "TEXT DEFAULT 'text'")):
+                         ("msg_type", "TEXT DEFAULT 'text'"),
+                         ("wecom_token", "TEXT DEFAULT ''"),
+                         ("wecom_aes_key", "TEXT DEFAULT ''")):
             if col not in scols:
                 c.execute(
                     f"ALTER TABLE user_settings ADD COLUMN {col} {ddl}")
@@ -254,6 +257,7 @@ def get_settings(uid: int) -> dict:
 def update_settings(uid: int, **kw):
     fields = {"webhook": str, "corp_id": str, "agent_id": str,
               "app_secret": str, "touser": str, "msg_type": str,
+              "wecom_token": str, "wecom_aes_key": str,
               "min_change": float, "mock": int,
               "interval_minutes": int, "jitter_minutes": int}
     with _LOCK, _conn() as c:

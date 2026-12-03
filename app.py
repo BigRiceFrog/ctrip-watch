@@ -76,13 +76,14 @@ def _shutdown():
 
 
 # ---------- 访问鉴权（页面口令）----------
-_OPEN_PATHS = {"/login", "/logout", "/favicon.ico", "/wecom/callback"}
+_OPEN_PATHS = {"/login", "/logout", "/favicon.ico"}
 
 
 @app.middleware("http")
 async def auth_guard(request: Request, call_next):
     path = request.url.path
-    if path in _OPEN_PATHS:
+    # 企微回调带用户 ID（/wecom/callback/{uid}），企微服务器无登录态，放行
+    if path in _OPEN_PATHS or path.startswith("/wecom/callback"):
         return await call_next(request)
     user = auth.verify(request.cookies.get(auth.COOKIE, ""))
     if user:
@@ -141,39 +142,44 @@ def logout():
 
 
 # ---------- 企业微信「接收消息」回调（仅用于后台保存回调 URL 时校验）----------
-def _wecom_crypto():
-    """从环境变量或 data/config.yaml 的 wecom 段读取 Token / AESKey。"""
+def _wecom_crypto(uid: int):
+    """按用户读取 Token / AESKey（user_settings 表），未配置时回退环境变量。"""
+    s = store.get_settings(uid)
     w = (cfg.get("wecom") or {}) if isinstance(cfg, dict) else {}
-    token = str(os.environ.get("WECOM_TOKEN") or w.get("token", "")
-                or "").strip()
-    aes_key = str(os.environ.get("WECOM_AES_KEY") or w.get("aes_key", "")
-                  or "").strip()
+    token = str(s.get("wecom_token") or os.environ.get("WECOM_TOKEN")
+                or w.get("token", "") or "").strip()
+    aes_key = str(s.get("wecom_aes_key") or os.environ.get("WECOM_AES_KEY")
+                  or w.get("aes_key", "") or "").strip()
     if not token or not aes_key:
         return None
-    return wecom_callback.WeComCrypto(token, aes_key)
+    try:
+        return wecom_callback.WeComCrypto(token, aes_key)
+    except Exception:
+        LOG.warning("用户 %s 的企微回调密钥格式错误", uid)
+        return None
 
 
-@app.get("/wecom/callback")
-def wecom_verify(msg_signature: str = "", timestamp: str = "",
+@app.get("/wecom/callback/{uid}")
+def wecom_verify(uid: int, msg_signature: str = "", timestamp: str = "",
                  nonce: str = "", echostr: str = ""):
     """企微回调 URL 校验：验签后解密 echostr 并原样返回明文。"""
-    c = _wecom_crypto()
+    c = _wecom_crypto(uid)
     if not c:
-        raise HTTPException(500, "未配置 WECOM_TOKEN / WECOM_AES_KEY")
+        raise HTTPException(500, f"用户 {uid} 未配置回调 Token / AESKey")
     if not c.verify(msg_signature, timestamp, nonce, echostr):
-        LOG.warning("企微回调验签失败")
+        LOG.warning("企微回调验签失败（uid=%s）", uid)
         raise HTTPException(403, "签名校验失败")
     msg, _ = c.decrypt(echostr)
     return PlainTextResponse(msg)
 
 
-@app.post("/wecom/callback")
-async def wecom_event(request: Request, msg_signature: str = "",
+@app.post("/wecom/callback/{uid}")
+async def wecom_event(request: Request, uid: int, msg_signature: str = "",
                       timestamp: str = "", nonce: str = ""):
     """企微推送的事件消息：验签后直接回 success（本项目不处理收信）。"""
-    c = _wecom_crypto()
+    c = _wecom_crypto(uid)
     if not c:
-        raise HTTPException(500, "未配置 WECOM_TOKEN / WECOM_AES_KEY")
+        raise HTTPException(500, f"用户 {uid} 未配置回调 Token / AESKey")
     encrypt = wecom_callback.parse_encrypt(
         (await request.body()).decode("utf-8", "ignore"))
     if not encrypt or not c.verify(msg_signature, timestamp, nonce, encrypt):
@@ -375,6 +381,8 @@ class ConfigReq(BaseModel):
     app_secret: str | None = None
     touser: str | None = None
     msg_type: str | None = None
+    wecom_token: str | None = None
+    wecom_aes_key: str | None = None
     min_change: float | None = None
     mock: bool | None = None
 
@@ -389,8 +397,11 @@ def _settings_view(uid: int) -> dict:
             "app_secret": s["app_secret"],
             "touser": s["touser"],
             "msg_type": s["msg_type"],
+            "wecom_token": s["wecom_token"],
+            "wecom_aes_key": s["wecom_aes_key"],
             "min_change": s["min_change"],
             "mock": s["mock"],
+            "callback_path": f"/wecom/callback/{uid}",
             "notify_enabled": bool(s["webhook"]) or bool(
                 s["corp_id"] and s["agent_id"] and s["app_secret"])}
 
@@ -422,6 +433,10 @@ def api_set_config(req: ConfigReq, request: Request):
     if req.msg_type is not None:
         mt = req.msg_type.strip().lower()
         kw["msg_type"] = mt if mt in ("text", "markdown") else "text"
+    if req.wecom_token is not None:
+        kw["wecom_token"] = req.wecom_token.strip()
+    if req.wecom_aes_key is not None:
+        kw["wecom_aes_key"] = req.wecom_aes_key.strip()
     if req.min_change is not None:
         kw["min_change"] = max(0.0, float(req.min_change))
     if req.mock is not None:
