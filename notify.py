@@ -30,6 +30,14 @@ _CITY = {
 }
 
 
+def _clean_url(s) -> str:
+    """清洗用户粘贴的站点地址：去掉反引号/引号/尖括号和空白。"""
+    s = str(s or "")
+    for ch in ("`", "'", '"', "<", ">", " ", "\t", "\r", "\n"):
+        s = s.replace(ch, "")
+    return s.rstrip("/")
+
+
 def _clip(s, n: int) -> str:
     """按字符截断（企微对卡片各字段有字数上限，超长会整条被拒）。"""
     s = str(s or "")
@@ -146,8 +154,10 @@ class Notifier:
         self.touser = str(n.get("touser", "") or "").strip() or "@all"
         mt = str(n.get("msg_type", "card") or "card").strip().lower()
         self.msg_type = mt if mt in ("card", "text", "markdown") else "card"
-        # 站点对外地址（DDNS/反代），用于卡片点击跳转；留空则卡片不带链接
-        self.web_url = str(n.get("web_url", "") or "").strip().rstrip("/")
+        # 站点对外地址（DDNS/反代），用于卡片点击跳转；留空则卡片不带链接。
+        # 用户常把地址连着 Markdown 反引号一起粘进来（`https://x`），
+        # 会让 URL 非法导致卡片图标/跳转全部失效，这里统一清洗。
+        self.web_url = _clean_url(n.get("web_url", ""))
         self.min_change = float(n.get("min_change", 10))
         # mock=1 时只打日志不真发（本机验证用）
         self.mock = bool(n.get("mock", False))

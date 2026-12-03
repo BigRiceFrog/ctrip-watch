@@ -456,7 +456,11 @@ def api_set_config(req: ConfigReq, request: Request):
         mt = req.msg_type.strip().lower()
         kw["msg_type"] = mt if mt in ("card", "text", "markdown") else "card"
     if req.web_url is not None:
-        u = req.web_url.strip().rstrip("/")
+        # 去掉用户粘贴时可能带上的反引号/引号/空白，否则卡片图标和跳转全失效
+        u = req.web_url
+        for ch in ("`", "'", '"', "<", ">", " ", "\t", "\r", "\n"):
+            u = u.replace(ch, "")
+        u = u.strip().rstrip("/")
         if u and not u.startswith(("http://", "https://")):
             u = "https://" + u
         kw["web_url"] = u
