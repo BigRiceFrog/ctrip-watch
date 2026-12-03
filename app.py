@@ -161,7 +161,8 @@ def api_state(request: Request):
                         "relay_running": relay.running(p, uid),
                         "relay_error": relay.errors.get((p, uid), "")}
     return {"platforms": platforms,
-            "notify_enabled": bool(s["webhook"]),
+            "notify_enabled": bool(s["webhook"]) or bool(
+                s["corp_id"] and s["agent_id"] and s["app_secret"]),
             "notify_mock": s["mock"],
             "interval_minutes": s["interval_minutes"],
             "server_time": time.time()}
@@ -323,6 +324,11 @@ class ConfigReq(BaseModel):
     interval_minutes: int | None = None
     jitter_minutes: int | None = None
     webhook: str | None = None
+    corp_id: str | None = None
+    agent_id: str | None = None
+    app_secret: str | None = None
+    touser: str | None = None
+    msg_type: str | None = None
     min_change: float | None = None
     mock: bool | None = None
 
@@ -332,9 +338,15 @@ def _settings_view(uid: int) -> dict:
     return {"interval_minutes": s["interval_minutes"],
             "jitter_minutes": s["jitter_minutes"],
             "webhook": s["webhook"],
+            "corp_id": s["corp_id"],
+            "agent_id": s["agent_id"],
+            "app_secret": s["app_secret"],
+            "touser": s["touser"],
+            "msg_type": s["msg_type"],
             "min_change": s["min_change"],
             "mock": s["mock"],
-            "notify_enabled": bool(s["webhook"])}
+            "notify_enabled": bool(s["webhook"]) or bool(
+                s["corp_id"] and s["agent_id"] and s["app_secret"])}
 
 
 @app.get("/api/config")
@@ -353,6 +365,17 @@ def api_set_config(req: ConfigReq, request: Request):
         kw["jitter_minutes"] = max(0, int(req.jitter_minutes))
     if req.webhook is not None:
         kw["webhook"] = req.webhook.strip()
+    if req.corp_id is not None:
+        kw["corp_id"] = req.corp_id.strip()
+    if req.agent_id is not None:
+        kw["agent_id"] = req.agent_id.strip()
+    if req.app_secret is not None:
+        kw["app_secret"] = req.app_secret.strip()
+    if req.touser is not None:
+        kw["touser"] = req.touser.strip() or "@all"
+    if req.msg_type is not None:
+        mt = req.msg_type.strip().lower()
+        kw["msg_type"] = mt if mt in ("text", "markdown") else "text"
     if req.min_change is not None:
         kw["min_change"] = max(0.0, float(req.min_change))
     if req.mock is not None:

@@ -18,7 +18,9 @@ DB_PATH = os.path.join(ROOT, "data", "ctrip-watch.db")
 
 _LOCK = threading.Lock()
 
-DEFAULT_SETTINGS = {"webhook": "", "min_change": 0, "mock": 0,
+DEFAULT_SETTINGS = {"webhook": "", "corp_id": "", "agent_id": "",
+                    "app_secret": "", "touser": "@all", "msg_type": "text",
+                    "min_change": 0, "mock": 0,
                     "interval_minutes": 300, "jitter_minutes": 5}
 
 
@@ -60,6 +62,11 @@ def init():
         CREATE TABLE IF NOT EXISTS user_settings(
             user_id INTEGER PRIMARY KEY,
             webhook TEXT DEFAULT '',
+            corp_id TEXT DEFAULT '',
+            agent_id TEXT DEFAULT '',
+            app_secret TEXT DEFAULT '',
+            touser TEXT DEFAULT '@all',
+            msg_type TEXT DEFAULT 'text',
             min_change REAL DEFAULT 0,
             mock INTEGER DEFAULT 0,
             interval_minutes INTEGER DEFAULT 300,
@@ -109,6 +116,17 @@ def init():
         for col in ("arr_time", "dep_ap", "arr_ap"):
             if col not in pcols:
                 c.execute(f"ALTER TABLE points ADD COLUMN {col} TEXT")
+        # 旧库迁移：user_settings 补企业微信自建应用通知字段
+        scols = [r["name"] for r in c.execute(
+            "PRAGMA table_info(user_settings)")]
+        for col, ddl in (("corp_id", "TEXT DEFAULT ''"),
+                         ("agent_id", "TEXT DEFAULT ''"),
+                         ("app_secret", "TEXT DEFAULT ''"),
+                         ("touser", "TEXT DEFAULT '@all'"),
+                         ("msg_type", "TEXT DEFAULT 'text'")):
+            if col not in scols:
+                c.execute(
+                    f"ALTER TABLE user_settings ADD COLUMN {col} {ddl}")
 
 
 def bootstrap_admin(username: str, password: str):
@@ -234,7 +252,9 @@ def get_settings(uid: int) -> dict:
 
 
 def update_settings(uid: int, **kw):
-    fields = {"webhook": str, "min_change": float, "mock": int,
+    fields = {"webhook": str, "corp_id": str, "agent_id": str,
+              "app_secret": str, "touser": str, "msg_type": str,
+              "min_change": float, "mock": int,
               "interval_minutes": int, "jitter_minutes": int}
     with _LOCK, _conn() as c:
         _ensure_settings(c, uid)

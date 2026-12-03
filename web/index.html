@@ -117,15 +117,29 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
     <label class=mut>变价阈值(元)</label><input id="c-min" type="number" min="0" step="1" style="width:90px">
   </div>
   <div class="row" style="margin-bottom:10px">
-    <label class=mut>企业微信 webhook</label>
-    <input id="c-hook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." style="flex:1;min-width:260px">
+    <label class=mut>企业ID(corpid)</label>
+    <input id="c-corp" placeholder="企业微信 → 我的企业 → 企业ID" style="width:240px">
+    <label class=mut>应用AgentId</label>
+    <input id="c-agent" placeholder="如 1000002" style="width:110px">
+  </div>
+  <div class="row" style="margin-bottom:10px">
+    <label class=mut>应用Secret</label>
+    <input id="c-secret" placeholder="自建应用的 Secret" style="flex:1;min-width:220px">
+    <label class=mut>接收人</label>
+    <input id="c-touser" placeholder="@all" style="width:110px">
+    <label class=mut>格式</label>
+    <select id="c-type"><option value="text">纯文本</option><option value="markdown">Markdown</option></select>
+  </div>
+  <div class="row" style="margin-bottom:10px">
+    <label class=mut>群机器人 webhook</label>
+    <input id="c-hook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...（可与上方应用同时使用）" style="flex:1;min-width:260px">
   </div>
   <div class="row">
     <label class=mut><input id="c-mock" type="checkbox" style="vertical-align:middle"> 仅打日志不真发(mock)</label>
     <button onclick="saveConfig()">保存设置</button>
     <span id="cmsg" class="mut"></span>
   </div>
-  <div class="mut" style="margin-top:8px">间隔不建议低于 15 分钟，频繁访问会被携程风控。webhook 获取：企业微信群 → 群设置 → 群机器人 → 添加「自定义机器人」。</div>
+  <div class="mut" style="margin-top:8px">两种渠道可任选其一，也可都填（都会收到消息）。应用获取：企业微信管理后台 → 应用管理 → 创建应用，可见范围要包含接收人；webhook 获取：群设置 → 群机器人 → 添加「自定义机器人」。</div>
 </section>
 
 <section id="detail" style="display:none">
@@ -228,7 +242,7 @@ async function startLogin(){
 
 async function notifyTest(){
   try{const r=await j('/api/notify/test',{method:'POST'});
-    $('msg').textContent=r.ok?(r.mock?'已 mock 推送（见服务端日志）':'测试消息已推送到企业微信群'):'推送失败，检查 webhook';}
+    $('msg').textContent=r.ok?(r.mock?'已 mock 推送（见服务端日志）':'测试消息已推送，请查收'):'推送失败，检查企业ID/Secret/AgentId 或 webhook';}
   catch(e){$('msg').textContent='失败：'+e.message}
 }
 
@@ -236,13 +250,19 @@ async function loadConfig(){
   try{const c=await j('/api/config');
     $('c-int').value=c.interval_minutes;$('c-jit').value=c.jitter_minutes;
     $('c-min').value=c.min_change;$('c-hook').value=c.webhook||'';
+    $('c-corp').value=c.corp_id||'';$('c-agent').value=c.agent_id||'';
+    $('c-secret').value=c.app_secret||'';$('c-touser').value=c.touser||'@all';
+    $('c-type').value=c.msg_type||'text';
     $('c-mock').checked=!!c.mock;}catch(e){}
 }
 
 async function saveConfig(){
   $('cmsg').textContent='保存中…';
   const body={interval_minutes:Math.max(30,+$('c-int').value||300),jitter_minutes:+$('c-jit').value||0,
-    min_change:+$('c-min').value||0,webhook:$('c-hook').value.trim(),mock:$('c-mock').checked};
+    min_change:+$('c-min').value||0,webhook:$('c-hook').value.trim(),
+    corp_id:$('c-corp').value.trim(),agent_id:$('c-agent').value.trim(),
+    app_secret:$('c-secret').value.trim(),touser:$('c-touser').value.trim()||'@all',
+    msg_type:$('c-type').value,mock:$('c-mock').checked};
   try{await j('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     $('cmsg').textContent='已保存并生效';refreshState();}
   catch(e){$('cmsg').textContent='保存失败：'+e.message}

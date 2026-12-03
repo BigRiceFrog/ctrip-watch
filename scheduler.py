@@ -69,6 +69,11 @@ class Poller:
                      s["jitter_minutes"])
             notifier = Notifier({"notify": {
                 "webhook": s["webhook"],
+                "corp_id": s["corp_id"],
+                "agent_id": s["agent_id"],
+                "app_secret": s["app_secret"],
+                "touser": s["touser"],
+                "msg_type": s["msg_type"],
                 "min_change": s["min_change"],
                 "mock": s["mock"]}})
             for i, w in enumerate(watches):
