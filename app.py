@@ -12,7 +12,8 @@ import time
 import yaml
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import (FileResponse, JSONResponse,
+                               PlainTextResponse, RedirectResponse)
 from pydantic import BaseModel
 
 import auth
@@ -20,6 +21,7 @@ import ctrip
 import fliggy
 import session
 import store
+import wecom_callback
 from notify import Notifier
 from scheduler import Poller, CRAWLERS
 from session import LoginRelay
@@ -27,6 +29,9 @@ from session import LoginRelay
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# httpx 的 INFO 日志会把 gettoken 的完整 URL（含 corpsecret）打进日志，
+# 降到 WARNING 避免密钥泄露
+logging.getLogger("httpx").setLevel(logging.WARNING)
 LOG = logging.getLogger("app")
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -71,7 +76,7 @@ def _shutdown():
 
 
 # ---------- 访问鉴权（页面口令）----------
-_OPEN_PATHS = {"/login", "/logout", "/favicon.ico"}
+_OPEN_PATHS = {"/login", "/logout", "/favicon.ico", "/wecom/callback"}
 
 
 @app.middleware("http")
@@ -133,6 +138,47 @@ def logout():
     resp = RedirectResponse("/login", status_code=302)
     resp.delete_cookie(auth.COOKIE, path="/")
     return resp
+
+
+# ---------- 企业微信「接收消息」回调（仅用于后台保存回调 URL 时校验）----------
+def _wecom_crypto():
+    """从环境变量或 data/config.yaml 的 wecom 段读取 Token / AESKey。"""
+    w = (cfg.get("wecom") or {}) if isinstance(cfg, dict) else {}
+    token = str(os.environ.get("WECOM_TOKEN") or w.get("token", "")
+                or "").strip()
+    aes_key = str(os.environ.get("WECOM_AES_KEY") or w.get("aes_key", "")
+                  or "").strip()
+    if not token or not aes_key:
+        return None
+    return wecom_callback.WeComCrypto(token, aes_key)
+
+
+@app.get("/wecom/callback")
+def wecom_verify(msg_signature: str = "", timestamp: str = "",
+                 nonce: str = "", echostr: str = ""):
+    """企微回调 URL 校验：验签后解密 echostr 并原样返回明文。"""
+    c = _wecom_crypto()
+    if not c:
+        raise HTTPException(500, "未配置 WECOM_TOKEN / WECOM_AES_KEY")
+    if not c.verify(msg_signature, timestamp, nonce, echostr):
+        LOG.warning("企微回调验签失败")
+        raise HTTPException(403, "签名校验失败")
+    msg, _ = c.decrypt(echostr)
+    return PlainTextResponse(msg)
+
+
+@app.post("/wecom/callback")
+async def wecom_event(request: Request, msg_signature: str = "",
+                      timestamp: str = "", nonce: str = ""):
+    """企微推送的事件消息：验签后直接回 success（本项目不处理收信）。"""
+    c = _wecom_crypto()
+    if not c:
+        raise HTTPException(500, "未配置 WECOM_TOKEN / WECOM_AES_KEY")
+    encrypt = wecom_callback.parse_encrypt(
+        (await request.body()).decode("utf-8", "ignore"))
+    if not encrypt or not c.verify(msg_signature, timestamp, nonce, encrypt):
+        raise HTTPException(403, "签名校验失败")
+    return PlainTextResponse("success")
 
 
 # ---------- 页面 ----------

@@ -10,6 +10,10 @@ services:
       # 不设则默认 admin / admin（仅首次启动建管理员时生效）
       - USER=${CTW_USER:-admin}
       - PASSWORD=${CTW_PASSWORD:-admin}
+      # 企业微信「接收消息」回调校验用（企微后台保存回调 URL 时校验）
+      # Token 自定义字符串；AESKey 为 43 位，两者与企微后台填写一致
+      - WECOM_TOKEN=${WECOM_TOKEN:-}
+      - WECOM_AES_KEY=${WECOM_AES_KEY:-}
     volumes:
       # 配置、登录态、数据库全部持久化到宿主机这一个目录，容器重建不丢
       - ./data:/app/data

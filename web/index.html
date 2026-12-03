@@ -139,7 +139,7 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
     <button onclick="saveConfig()">保存设置</button>
     <span id="cmsg" class="mut"></span>
   </div>
-  <div class="mut" style="margin-top:8px">两种渠道可任选其一，也可都填（都会收到消息）。应用获取：企业微信管理后台 → 应用管理 → 创建应用，可见范围要包含接收人；webhook 获取：群设置 → 群机器人 → 添加「自定义机器人」。</div>
+  <div class="mut" style="margin-top:8px">两种渠道可任选其一，也可都填（都会收到消息）；「格式」对两种渠道都生效。webhook：群设置 → 群机器人 → 添加「自定义机器人」。应用：管理后台创建自建应用后，在「接收消息 → 设置API接收」填回调地址 <b>https://你的域名/wecom/callback</b>，Token/AESKey 与容器环境变量 WECOM_TOKEN / WECOM_AES_KEY 保持一致（AESKey 为 43 位）；校验通过后在同一弹窗配置企业可信IP。个人微信接收建议用纯文本。</div>
 </section>
 
 <section id="detail" style="display:none">

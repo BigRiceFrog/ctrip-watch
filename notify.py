@@ -150,13 +150,16 @@ class Notifier:
         return ok
 
     def _send_webhook(self, text: str) -> bool:
-        # 群机器人只能用 text 才能保证转发到个人微信也能正常显示，
-        # 发送前剥离 markdown 标记（** 和行首 >）。上限 2048 字节，
-        # 中文每字 3 字节，按 600 字分段。
-        plain = _strip_md(text)
-        for i in range(0, len(plain), 600):
-            body = {"msgtype": "text",
-                    "text": {"content": plain[i:i + 600]}}
+        # 群机器人也支持 markdown（msgtype=markdown）：选 markdown 时原样发，
+        # 上限 4096 字节按 1200 字分段；选 text 时剥离标记（** 和行首 >），
+        # 保证转发到个人微信也能正常显示，上限 2048 字节按 600 字分段。
+        if self.msg_type == "markdown":
+            content, size = text, 1200
+        else:
+            content, size = _strip_md(text), 600
+        for i in range(0, len(content), size):
+            body = {"msgtype": self.msg_type,
+                    self.msg_type: {"content": content[i:i + size]}}
             try:
                 r = httpx.post(self.webhook, json=body, timeout=10)
                 j = r.json() if r.headers.get("content-type", "") \
