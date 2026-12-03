@@ -88,8 +88,10 @@ _OPEN_PATHS = {"/login", "/logout", "/favicon.ico"}
 @app.middleware("http")
 async def auth_guard(request: Request, call_next):
     path = request.url.path
-    # 企微回调带用户 ID（/wecom/callback/{uid}），企微服务器无登录态，放行
-    if path in _OPEN_PATHS or path.startswith("/wecom/callback"):
+    # 企微回调带用户 ID（/wecom/callback/{uid}），企微服务器无登录态，放行；
+    # /logos 是航司 logo 静态图，企微卡片渲染时由其服务器抓取，同样放行
+    if (path in _OPEN_PATHS or path.startswith("/wecom/callback")
+            or path.startswith("/logos")):
         return await call_next(request)
     user = auth.verify(request.cookies.get(auth.COOKIE, ""))
     if user:
@@ -380,7 +382,8 @@ def api_notify_test(request: Request):
                  "dep_ap": "天府国际机场T2", "arr_ap": "金湾机场",
                  "cross": 0}]
         prev = [dict(demo[0], price=700)]
-        watch = {"id": 0, "platform": "ctrip", "from_code": "CTU",
+        # id 用真实存在的关注（第 1 条），卡片才能带 logo 图标与跳转链接
+        watch = {"id": 1, "platform": "ctrip", "from_code": "CTU",
                  "to_code": "ZUH", "dep_date": "2027-02-07"}
         ok = n.push_price_change(watch, 700, 680, demo, prev)
     else:

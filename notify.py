@@ -298,42 +298,54 @@ class Notifier:
                    prev: list = None) -> dict:
         """构造 text_notice 模板卡片：标题=城市中文+日期，行=变化航班。
 
-        模板卡片每行只有 key/value 两段文字，放不下航司 logo 图片
-        （企微协议限制）；logo 展示在网页端。卡片可整体点击跳转网页详情。
+        horizontal_content_list 只能放文字；带航司 logo 的行用 jump_list
+        （每项支持 image_url 图标，但最多 3 条），其余航班仍走文字行。
+        logo 图片由本站 /logos/<二字码>.png 提供，企微服务器直接抓取，
+        因此该路径已放开登录校验。
         """
         plat = str(watch.get("platform", "ctrip")).lower()
         label, basis = _PLAT.get(plat, ("携程", "含税"))
         exact, bycode, bygroup = prev_index(prev)
         top = sorted(flights, key=lambda f: f["price"])
-        rows, changed = [], 0
+        disp = []  # (航班, 变化标签)
         for f in top:
             old = old_price(f, exact, bycode, bygroup)
             tag = ""
             if old is None:
                 if prev:
-                    tag, changed = "🆕", changed + 1
+                    tag = "🆕"
             elif f["price"] < old:
                 tag = f"↓{int(old - f['price'])}"
-                changed += 1
             elif f["price"] > old:
                 tag = f"↑{int(f['price'] - old)}"
-                changed += 1
             if prev and not tag:
                 continue  # 卡片只列有变化的航班
-            cross = "+1" if f.get("cross") else ""
-            rows.append({
-                "keyname": _clip(f["code"], 16),
-                "value": _clip(
-                    f"{_ap(f.get('dep_ap'))} {f['dep']}→"
-                    f"{_ap(f.get('arr_ap'))} {f['arr']}{cross} "
-                    f"¥{f['price']} {tag}", 56)})
-        if prev and not rows:
+            disp.append((f, tag))
+        changed = sum(1 for _, t in disp if t)
+        if prev and not disp:
             # 手动强制推送但没有变化：列最低价前几班，避免空卡片
-            rows = [{"keyname": _clip(f["code"], 16),
-                     "value": _clip(f"{_ap(f.get('dep_ap'))} {f['dep']}→"
-                                    f"{_ap(f.get('arr_ap'))} {f['arr']} "
-                                    f"¥{f['price']}", 56)}
-                    for f in top[:6]]
+            disp = [(f, "") for f in top[:6]]
+
+        def _val(f, tag):
+            cross = "+1" if f.get("cross") else ""
+            return _clip(f"{_ap(f.get('dep_ap'))} {f['dep']}→"
+                         f"{_ap(f.get('arr_ap'))} {f['arr']}{cross} "
+                         f"¥{f['price']} {tag}", 56)
+
+        url = (f"{self.web_url}/#watch/{watch['id']}"
+               if self.web_url and watch.get("id") else "")
+        jump = []
+        if url:
+            # 前 3 班带航司 logo 图标展示（jump_list 上限 3）
+            jump = [{"type": 1, "url": url,
+                     "title": _clip(f"{f['code']} "
+                                    f"{f.get('airline', '')}".strip(), 20),
+                     "desc": _clip(f"¥{f['price']} {tag}", 20),
+                     "image_url": f"{self.web_url}/logos/"
+                                  f"{str(f['code'])[:2].upper()}.png"}
+                    for f, tag in disp[:3]]
+        rows = [{"keyname": _clip(f["code"], 16), "value": _val(f, tag)}
+                for f, tag in (disp[3:] if jump else disp)][:6]
         date = str(watch.get("dep_date", ""))
         title = _clip(f"✈️ {_city(watch['from_code'])}→"
                       f"{_city(watch['to_code'])} {date[5:] or date}", 26)
@@ -346,7 +358,7 @@ class Notifier:
                      else f"↑{diff}" if diff > 0 else "持平")
             desc = _clip(f"最低价 ¥{int(old_low)} → ¥{new_low}（{arrow}）", 30)
             if changed:
-                more = "等" if changed > len(rows) else ""
+                more = "等" if changed > len(disp) else ""
                 sub = _clip(f"[{label}{basis}] 共 {len(top)} 班 · "
                             f"{changed} 班有变化{more}", 60)
             else:
@@ -356,14 +368,11 @@ class Notifier:
             "source": {"desc": "ctrip-watch"},
             "main_title": {"title": title, "desc": desc},
             "sub_title_text": sub,
-            # 企微协议上限 6 条，keyname ≤20 字，value ≤60 字
-            "horizontal_content_list": rows[:6],
+            "horizontal_content_list": rows,
         }
-        if self.web_url and watch.get("id"):
-            url = f"{self.web_url}/#watch/{watch['id']}"
+        if jump:
             # type=1 是「跳转 URL」；type=2 是「跳转小程序」且强制要求 appid
-            card["jump_list"] = [{"type": 1, "url": url,
-                                  "title": "查看全部航班"}]
+            card["jump_list"] = jump
             card["card_action"] = {"type": 1, "url": url}
         return card
 
