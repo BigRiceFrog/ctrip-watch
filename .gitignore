@@ -4,6 +4,8 @@ user_data/
 *.db
 *.db-journal
 *.png
+# 航司 logo 是打包进镜像的静态资源，需要入库
+!web/logos/*.png
 debug.log
 
 # 本地配置（含 webhook 等隐私）

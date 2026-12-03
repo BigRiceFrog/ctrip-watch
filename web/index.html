@@ -37,6 +37,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 th{color:var(--mut);font-weight:normal}
 td.price{color:var(--ok);font-weight:600}
+/* 航司 logo：白底小方块，深色页面下也清晰；图片缺失时回退成文字徽标 */
+.al{display:inline-flex;width:26px;height:26px;align-items:center;
+justify-content:center;background:#fff;border-radius:4px;padding:2px;
+vertical-align:-8px;margin-right:8px;overflow:hidden}
+.al img{width:100%;height:100%;object-fit:contain;display:block}
+.al i{display:none;font-style:normal;font-size:11px;color:#334155;font-weight:600}
 .mut{color:var(--mut);font-size:12px}
 #shot{width:380px;max-width:92vw;border:1px solid var(--line);border-radius:8px;
 background:#fff;margin-top:10px}
@@ -194,6 +200,48 @@ const PLATS={ctrip:'携程',fliggy:'飞猪'};
 function fmtT(ts){return ts?new Date(ts*1000).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'-'}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 
+/* ---- 纯前端展示映射：三字码→城市名、机场名→城市+机场+航站楼、航司 logo ---- */
+const CITY={CTU:'成都',TFU:'成都',ZUH:'珠海',PEK:'北京',PKX:'北京',SHA:'上海',
+PVG:'上海',CAN:'广州',SZX:'深圳',HGH:'杭州',NKG:'南京',WUH:'武汉',CSX:'长沙',
+CKG:'重庆',XIY:'西安',KMG:'昆明',XMN:'厦门',TAO:'青岛',TSN:'天津',CGO:'郑州',
+SYX:'三亚',HAK:'海口',DLC:'大连',SHE:'沈阳',HRB:'哈尔滨',CZX:'常州',WUX:'无锡',
+NGB:'宁波',FOC:'福州',TNA:'济南',HFE:'合肥',LHW:'兰州',URC:'乌鲁木齐',LXA:'拉萨',
+KWE:'贵阳',NNG:'南宁',HET:'呼和浩特',TYN:'太原',SJW:'石家庄',WEH:'威海',
+YNT:'烟台',LYG:'连云港',XUZ:'徐州',JJN:'泉州',SWA:'揭阳',ZHA:'湛江',BHY:'北海',
+LJG:'丽江',DLU:'大理',JHG:'西双版纳',WXN:'万州',ENH:'恩施',HKG:'香港',MFM:'澳门',
+TPE:'台北',NRT:'东京',HND:'东京',ICN:'首尔',SIN:'新加坡',BKK:'曼谷',KUL:'吉隆坡'};
+/* 机场名前两字 → 所在城市（「天府」→成都），用于拼「成都天府T2」 */
+const AP_CITY={'天府':'成都','双流':'成都','虹桥':'上海','浦东':'上海','金湾':'珠海',
+'宝安':'深圳','白云':'广州','首都':'北京','大兴':'北京','江北':'重庆','长水':'昆明',
+'萧山':'杭州','禄口':'南京','天河':'武汉','黄花':'长沙','咸阳':'西安','高崎':'厦门',
+'胶东':'青岛','流亭':'青岛','滨海':'天津','新郑':'郑州','凤凰':'三亚','美兰':'海口',
+'周水子':'大连','桃仙':'沈阳','太平':'哈尔滨','奔牛':'常州','硕放':'无锡','栎社':'宁波',
+'长乐':'福州','遥墙':'济南','新桥':'合肥','中川':'兰州','地窝堡':'乌鲁木齐','贡嘎':'拉萨',
+'龙洞堡':'贵阳','吴圩':'南宁','白塔':'呼和浩特','武宿':'太原','正定':'石家庄','蓬莱':'烟台',
+'花果山':'连云港','观音':'徐州','晋江':'泉州','潮汕':'揭阳','吴川':'湛江','福成':'北海',
+'三义':'丽江','荒草坝':'大理','嘎洒':'西双版纳','五桥':'万州','许家坪':'恩施','两江':'桂林'};
+
+function cityName(c){return CITY[String(c||'').toUpperCase()]||String(c||'')}
+/* 「天府国际机场T2」→「成都天府T2」；未知机场原样返回 */
+function apName(s){
+  if(!s) return '';
+  let t=String(s).replace(/[\s\u00a0\u3000]+/g,'').replace(/国际机场|机场/g,'');
+  const city=AP_CITY[t.slice(0,2)]||AP_CITY[t.slice(0,3)];
+  return (city&&!t.startsWith(city))?city+t:t;
+}
+/* 航司 logo：取航班号前两位作 IATA 码，找不到图则退回航司名前两字 */
+function logoHtml(f){
+  const code=String(f.code||'').slice(0,2).toUpperCase();
+  const name=String(f.airline||code);
+  return `<span class="al"><img src="logos/${esc(code)}.png" alt="${esc(name)}" `+
+    `loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">`+
+    `<i>${esc(name.slice(0,2))}</i></span>`;
+}
+/* 航班号 + 航司名 + logo 的组合展示 */
+function flightCell(f){
+  return `${logoHtml(f)}<b>${esc(f.code)}</b> <span class=mut>${esc(f.airline||'')}</span>`;
+}
+
 async function j(url,opt){
   const r=await fetch(url,opt);
   if(r.status===401&&url!=='/login'){location.href='/login';throw new Error('未登录');}
@@ -289,13 +337,15 @@ async function doSearch(){
   try{
     const r=await j('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
     lastSearch=p;
-    $('smsg').textContent=`${PLATS[r.platform]||r.platform} ${r.from}→${r.to} ${r.date}：${r.flights.length} 班`;
+    $('smsg').textContent=`${PLATS[r.platform]||r.platform} ${cityName(r.from)}→${cityName(r.to)} ${r.date}：${r.flights.length} 班`;
     if(!r.flights.length){$('sres').innerHTML='';return}
     const low=Math.min(...r.flights.map(f=>f.price));
-    let h='<tr><th>航班</th><th>航司</th><th>起飞→到达</th><th>舱位</th><th>中转</th><th>含税价</th></tr>';
+    let h='<tr><th>航班</th><th>起飞 → 到达</th><th>舱位</th><th>中转</th><th>含税价</th></tr>';
     for(const f of r.flights){
-      h+=`<tr><td>${esc(f.code)}</td><td>${esc(f.airline)}</td>`+
-         `<td>${f.dep} ${esc(f.dep_ap||'')}→${f.arr}${f.cross?' +1天':''} ${esc(f.arr_ap||'')}</td><td>${esc(f.cabin)}</td>`+
+      h+=`<tr><td>${flightCell(f)}</td>`+
+         `<td><b>${esc(apName(f.dep_ap)||'')}</b> ${f.dep} → `+
+         `<b>${esc(apName(f.arr_ap)||'')}</b> ${f.arr}${f.cross?' <span class=mut>+1天</span>':''}</td>`+
+         `<td>${esc(f.cabin)}</td>`+
          `<td>${f.stops?('转'+f.stops):'直飞'}</td>`+
          `<td class="price">¥${f.price}${f.price===low?' ↓':''}</td></tr>`;
     }
@@ -318,7 +368,10 @@ async function loadWatches(){
   for(const w of ws){
     const st=w.last_error?`<span class=err>${esc(w.last_error)}</span>`:(w.last_check?'正常':'未查');
     const plat=PLATS[w.platform]||w.platform;
-    h+=`<tr><td>${plat}</td><td>${w.id}</td><td>${w.from_code}→${w.to_code}</td><td>${w.dep_date}</td>`+
+    h+=`<tr><td>${plat}</td><td>${w.id}</td>`+
+       `<td><b>${esc(cityName(w.from_code))}</b> <span class=mut>${esc(w.from_code)}</span> → `+
+       `<b>${esc(cityName(w.to_code))}</b> <span class=mut>${esc(w.to_code)}</span></td>`+
+       `<td>${w.dep_date}</td>`+
        `<td class=low>${w.last_low?'¥'+Math.round(w.last_low):'-'}</td>`+
        `<td class=mut>${fmtT(w.last_check)}</td><td class=mut>${st}</td>`+
        `<td><button class=ghost onclick="checkNow(${w.id})">立即查</button> `+
@@ -362,9 +415,9 @@ async function showDetail(id){
   let h='<tr><th>航班</th><th>起飞</th><th>到达</th><th>舱位</th><th>价</th></tr>';
   for(const f of low){
     const cross=(f.arr&&f.dep&&f.arr<f.dep)?' +1天':'';
-    h+=`<tr><td>${esc(f.code)}</td>`+
-       `<td>${f.dep} ${esc(f.dep_ap||'')}</td>`+
-       `<td>${f.arr}${cross} ${esc(f.arr_ap||'')}</td>`+
+    h+=`<tr><td>${flightCell(f)}</td>`+
+       `<td><b>${esc(apName(f.dep_ap)||'')}</b> ${f.dep}</td>`+
+       `<td><b>${esc(apName(f.arr_ap)||'')}</b> ${f.arr}${cross}</td>`+
        `<td>${esc(f.cabin)}</td><td class=price>¥${f.price}</td></tr>`;
   }
   $('dlow').innerHTML=h;
