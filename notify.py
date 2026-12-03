@@ -429,18 +429,19 @@ class Notifier:
             cross = " +1天" if f.get("cross") else ""
             name = f.get("airline", "") or ""
             d, a = _ap(f.get("dep_ap")), _ap(f.get("arr_ap"))
-            # 微信 news 列表里第 2 条起不显示 description，
-            # 机场与时刻必须全部放进 title 才看得到
-            title = (f"{name}{f['code']} {d} {f['dep']}→"
-                     f"{a} {f['arr']}{cross} ¥{f['price']} {tag}")
+            # 标题分两行：第一行航司/航班号/价格，第二行机场与起降时刻。
+            # 微信图文列表第 2 条起不显示 description，所以信息全放标题。
+            line1 = f"{name}{f['code']} ¥{f['price']} {tag}".strip()
+            line2 = f"{d} {f['dep']}→{a} {f['arr']}{cross}"
+            title = f"{line1}\n{line2}"
             if i == 0:
                 desc = (f"[{label}{basis}] {route} {date} · {head} · "
                         f"共 {len(top)} 班"
                         + (f"，{changed} 班有变化" if changed else ""))
             else:
-                desc = f"{d} {f['dep']}→{a} {f['arr']}{cross} · {f.get('cabin', '')}"
+                desc = f"{line2} · {f.get('cabin', '')}"
             arts.append({
-                "title": _clip(title.strip(), 42),
+                "title": _clip(title.strip(), 80),
                 "description": _clip(desc, 100),
                 "url": url,
                 "picurl": _logo(f),
