@@ -255,20 +255,16 @@ class Notifier:
         """构造价格变动提醒文本（含平台标注、价格口径与逐班涨跌）。"""
         plat = str(watch.get("platform", "ctrip")).lower()
         label, basis = _PLAT.get(plat, ("携程", "含税"))
-        route = (f"[{label}] {watch['from_code']}→{watch['to_code']} "
+        fc, tc = watch["from_code"], watch["to_code"]
+        route = (f"[{label}] {_CITY.get(fc, fc)}→{_CITY.get(tc, tc)} "
                  f"{watch['dep_date']}（{basis}）")
-        lines = []
         # 上次同一实际航班（起降时刻 + 机场）的价，标出 ↓/↑/🆕。
         # 键不用航班号：共享航班去重后保留最低价那条，航班号会随价格切换。
         exact, bycode, bygroup = prev_index(prev)
         top = sorted(flights, key=lambda f: f["price"])
         changed = 0
-        body = []
+        rows = []
         for f in top:
-            cross = "（+1天）" if f.get("cross") else ""
-            seg = " ".join(x for x in (f["code"], f.get("airline", "")) if x)
-            route2 = f"{_ap(f.get('dep_ap'))} {f['dep']}→" \
-                     f"{_ap(f.get('arr_ap'))} {f['arr']}{cross}"
             old = old_price(f, exact, bycode, bygroup)
             # 涨跌用企微 markdown 支持的字体颜色标注（info 绿 / warning 橙红）
             if old is None:
@@ -282,8 +278,7 @@ class Notifier:
                 changed += 1
             else:
                 tag = ""
-            body.append(f"> **{seg}**　{route2}　"
-                        f"¥{f['price']}{tag}　{f['cabin']}")
+            rows.append((f, tag))
         # 标题放在统计之后构造：最低价没变但个别航班变了时，
         # 不能写「无变化」，否则与「N 班有变化」自相矛盾
         if old_low is None:
@@ -300,16 +295,31 @@ class Notifier:
                 arrow = "无变化"
             head = (f"### ✈️ 机票价格提醒\n**{route}**\n"
                     f"最低价 ¥{int(old_low)} → **¥{new_low}**（{arrow}）")
-        lines.append(head)
-        matched = sum(
-            1 for f in top
-            if old_price(f, exact, bycode, bygroup) is not None)
-        if prev and matched:
-            lines.append(f"\n共 {len(top)} 班，其中 {changed} 班价格有变化：")
+        lines = [head, ""]
+        # 只列有变化的航班（首次基线除外），每班独立引用块两行显示，
+        # 避免十几班挤成一大段密不透风的文字
+        if old_low is None:
+            shown = rows
+            lines.append(f"共 {len(rows)} 班，按价格排序：")
         else:
-            lines.append(f"\n全部 {len(top)} 班（按价格排序）：")
-        lines.extend(body)
-        lines.append(f"\n{time_str()}")
+            shown = [r for r in rows if r[1]]
+            if shown:
+                lines.append(f"共 {len(rows)} 班，其中 **{len(shown)} 班有变化**：")
+            else:
+                lines.append(f"共 {len(rows)} 班，价格均无变化")
+        lines.append("")
+        for f, tag in shown[:12]:
+            seg = " ".join(x for x in (f["code"], f.get("airline", "")) if x)
+            cross = " +1天" if f.get("cross") else ""
+            r2 = (f"{_ap(f.get('dep_ap'))} {f['dep']} → "
+                  f"{_ap(f.get('arr_ap'))} {f['arr']}{cross}")
+            lines.append(f"> **{seg}** ¥{f['price']}{tag}")
+            lines.append(f"> {r2} · {f.get('cabin', '')}")
+            lines.append("")
+        if len(shown) > 12:
+            lines.append(f"其余 {len(shown) - 12} 班变化详见网页")
+            lines.append("")
+        lines.append(time_str())
         return "\n".join(lines)
 
     def push_price_change(self, watch: dict, old_low, new_low,
