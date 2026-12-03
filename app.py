@@ -12,6 +12,7 @@ import time
 import yaml
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import (FileResponse, JSONResponse,
                                PlainTextResponse, RedirectResponse)
 from pydantic import BaseModel
@@ -63,6 +64,11 @@ relay = LoginRelay(cfg)
 poller = Poller(cfg, relay)
 
 app = FastAPI(title="ctrip-watch")
+
+# 航司 logo 等静态资源（打包在 web/logos，走同一套登录鉴权）
+_LOGOS_DIR = os.path.join(ROOT, "web", "logos")
+os.makedirs(_LOGOS_DIR, exist_ok=True)
+app.mount("/logos", StaticFiles(directory=_LOGOS_DIR), name="logos")
 
 
 @app.on_event("startup")
