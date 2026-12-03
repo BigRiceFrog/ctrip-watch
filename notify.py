@@ -428,19 +428,19 @@ class Notifier:
         for i, (f, tag) in enumerate(disp[:8]):
             cross = " +1天" if f.get("cross") else ""
             name = f.get("airline", "") or ""
+            d, a = _ap(f.get("dep_ap")), _ap(f.get("arr_ap"))
+            # 微信 news 列表里第 2 条起不显示 description，
+            # 机场与时刻必须全部放进 title 才看得到
+            title = (f"{name}{f['code']} {d} {f['dep']}→"
+                     f"{a} {f['arr']}{cross} ¥{f['price']} {tag}")
             if i == 0:
-                # 首条带上航线与汇总，其余条目标题尽量留给航班信息
-                title = (f"{route} {date[5:] or date} · {f['code']} "
-                         f"¥{f['price']} {tag}")
-                desc = (f"[{label}{basis}] {head} · 共 {len(top)} 班"
+                desc = (f"[{label}{basis}] {route} {date} · {head} · "
+                        f"共 {len(top)} 班"
                         + (f"，{changed} 班有变化" if changed else ""))
             else:
-                title = f"{name} {f['code']} ¥{f['price']} {tag}"
-                desc = (f"{_ap(f.get('dep_ap'))} {f['dep']}→"
-                        f"{_ap(f.get('arr_ap'))} {f['arr']}{cross} · "
-                        f"{f.get('cabin', '')}")
+                desc = f"{d} {f['dep']}→{a} {f['arr']}{cross} · {f.get('cabin', '')}"
             arts.append({
-                "title": _clip(title.strip(), 40),
+                "title": _clip(title.strip(), 42),
                 "description": _clip(desc, 100),
                 "url": url,
                 "picurl": _logo(f),
