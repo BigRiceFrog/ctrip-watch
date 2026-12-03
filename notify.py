@@ -1,30 +1,15 @@
 ﻿"""企业微信通知：群机器人 webhook 与自建应用（corpid/secret/agentid）。
 
 两种渠道可任选其一，也可同时配置（都填则两边都发）。消息格式三选一：
-「图片消息」（推荐，渲染成含航司 logo 的图片，企业微信与个人微信都支持）、
-纯文本、Markdown。
+「图文消息」（每班一条，缩略图为航司 logo）、纯文本、Markdown。
 """
-import base64
-import hashlib
-import io
 import logging
-import os
 import re
 import time
 
 import httpx
 
 LOG = logging.getLogger("notify")
-
-# 画图用中文字体候选（容器里装 fonts-wqy-zenhei 即为第一个可用项）
-_FONTS = (
-    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-    "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/arphic/uming.ttc",
-    "C:/Windows/Fonts/msyh.ttc",
-    "C:/Windows/Fonts/simhei.ttf",
-)
 
 # 平台 → (中文名, 价格口径)：携程列表是含税「起」价，飞猪标注不含税费
 _PLAT = {"ctrip": ("携程", "含税"), "fliggy": ("飞猪", "不含税")}
@@ -43,83 +28,6 @@ _CITY = {
     "ZHA": "湛江", "BHY": "北海", "LJG": "丽江", "DLU": "大理", "JHG": "西双版纳",
     "HKG": "香港", "MFM": "澳门", "TPE": "台北",
 }
-
-
-def _font(size: int):
-    from PIL import ImageFont
-    for p in _FONTS:
-        if os.path.exists(p):
-            try:
-                return ImageFont.truetype(p, size)
-            except Exception:
-                continue
-    return ImageFont.load_default()
-
-
-_LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         "web", "logos")
-
-# 微信把图片消息缩略图固定显示为约 165pt 宽，字号相对图宽越大越清晰。
-# 逻辑宽 480、2 倍超采样到 960 实际像素：缩略图里字号 ≈ 字体px/960*165pt，
-# 48px 字体在缩略图上约 8pt，不用点开也能读；放大查看仍是高清像素。
-_W, _PAD, _ROW = 960, 44, 150
-
-
-def render_price_image(route: str, date: str, label: str, basis: str,
-                       head: str, rows: list) -> bytes:
-    """把航班价目表画成一张 PNG（每行左侧航司 logo）。
-
-    个人微信不支持图文(news)/模板卡片，但支持图片消息，因此把内容
-    渲染成图片是唯一能在「企业微信 + 个人微信」都带 logo 的方案。
-    rows 元素: (code, airline, dep_ap, dep, arr_ap, arr, price, tag, cabin)
-    """
-    from PIL import Image, ImageDraw
-
-    # 最多 6 行：行数越多图越高，微信缩略图会整体缩小反而更看不清
-    rows = rows[:6]
-    h = 232 + _ROW * max(1, len(rows)) + 56
-    img = Image.new("RGB", (_W, h), "#ffffff")
-    d = ImageDraw.Draw(img)
-    f_title, f_sub = _font(56), _font(32)
-    f_name, f_meta, f_price, f_tag = (_font(46), _font(32),
-                                      _font(54), _font(40))
-    d.text((_PAD, 40), f"{route}  {date}", font=f_title, fill="#111111")
-    d.text((_PAD, 122), f"{head}", font=f_sub, fill="#666666")
-    d.text((_PAD, 172), f"[{label}{basis}]", font=f_sub, fill="#999999")
-    d.line((0, 228, _W, 228), fill="#eeeeee", width=2)
-    for i, (code, airline, dap, dep, aap, arr, price, tag, cabin) in enumerate(rows):
-        y = 232 + i * _ROW
-        if i:
-            d.line((_PAD, y, _W - _PAD, y), fill="#f2f2f2", width=1)
-        # 航司 logo（本地文件，缺图则画灰色占位）
-        lp = os.path.join(_LOGO_DIR, f"{str(code)[:2].upper()}.png")
-        try:
-            lg = Image.open(lp).convert("RGBA").resize((88, 88))
-            img.paste(lg, (_PAD, y + 31), lg)
-        except Exception:
-            d.rounded_rectangle((_PAD, y + 31, _PAD + 88, y + 119),
-                                radius=16, fill="#e8eaee")
-        tx = _PAD + 104
-        d.text((tx, y + 24), f"{code}  {airline}", font=f_name,
-               fill="#111111")
-        cross = " +1天" if str(arr) and str(dep) and str(arr) < str(dep) else ""
-        d.text((tx, y + 88),
-               f"{dap} {dep} → {aap} {arr}{cross}",
-               font=f_meta, fill="#666666")
-        # 右侧价格与涨跌
-        ptxt = f"¥{price}"
-        pw = d.textlength(ptxt, font=f_price)
-        d.text((_W - _PAD - pw, y + 22), ptxt, font=f_price,
-               fill="#1a1a1a")
-        if tag:
-            tw = d.textlength(tag, font=f_tag)
-            color = "#0a9d58" if tag.startswith("↓") else (
-                "#d93025" if tag.startswith("↑") else "#8a8a8a")
-            d.text((_W - _PAD - tw, y + 92), tag, font=f_tag, fill=color)
-    d.text((_PAD, h - 46), "ctrip-watch", font=_font(28), fill="#bbbbbb")
-    buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
-    return buf.getvalue()
 
 
 def _clean_url(s) -> str:
@@ -395,135 +303,149 @@ class Notifier:
         lines.append(f"\n{time_str()}")
         return "\n".join(lines)
 
-    def _send_app_image(self, png: bytes) -> bool:
-        """自建应用发图片：先上传临时素材拿 media_id，再发 image 消息。"""
+    def push_price_change(self, watch: dict, old_low, new_low,
+                          flights: list, prev: list = None) -> bool:
+        """按配置的格式推送：card=图文消息（每条带航司 logo），其余长文本。"""
+        if self.msg_type != "card":
+            return self.send(
+                self.price_change(watch, old_low, new_low, flights, prev))
+        if self.mock:
+            LOG.info("[mock 通知] 图文消息（%d 条）",
+                     len(self._build_news(watch, old_low, new_low,
+                                          flights, prev) or []))
+            return True
+        if not self.app_ready and not self.webhook:
+            LOG.warning("未配置通知渠道，跳过推送")
+            return False
+        arts = self._build_news(watch, old_low, new_low, flights, prev)
+        if not arts:
+            LOG.info("未配置站点地址，图文消息无法带 logo，回退纯文本")
+            return self.send(
+                self.price_change(watch, old_low, new_low, flights, prev))
+        ok = True
+        if self.app_ready:
+            ok = self._send_app_news(arts) and ok
+        if self.webhook:
+            ok = self._send_webhook_news(arts) and ok
+        if not ok:
+            LOG.warning("图文消息推送失败，回退纯文本重试")
+            return self.send(
+                self.price_change(watch, old_low, new_low, flights, prev))
+        return True
+
+    def _send_app_news(self, articles: list) -> bool:
         try:
             tok = _app_token(self.corp_id, self.app_secret)
         except Exception as e:
             LOG.error("企业微信应用鉴权失败：%s", e)
             return False
-        try:
-            r = httpx.post(
-                "https://qyapi.weixin.qq.com/cgi-bin/media/upload",
-                params={"access_token": tok, "type": "image"},
-                files={"media": ("price.png", png, "image/png")},
-                timeout=20)
-            j = r.json()
-            mid = j.get("media_id")
-            if not mid:
-                LOG.error("企业微信素材上传失败：%s", j)
+        body = {"touser": self.touser, "msgtype": "news",
+                "agentid": self.agent_id,
+                "news": {"articles": articles}}
+        for attempt in (1, 2):
+            try:
+                r = httpx.post(_URL_SEND, params={"access_token": tok},
+                               json=body, timeout=10)
+                j = r.json()
+                if j.get("errcode") in (40014, 42001) and attempt == 1:
+                    tok = _app_token(self.corp_id, self.app_secret,
+                                     refresh=True)
+                    continue
+                if j.get("errcode") != 0:
+                    LOG.error("企业微信应用图文推送失败：%s", j)
+                    return False
+                return True
+            except Exception as e:
+                LOG.error("企业微信应用图文推送异常：%s", e)
                 return False
-            body = {"touser": self.touser, "msgtype": "image",
-                    "agentid": self.agent_id, "image": {"media_id": mid}}
-            r = httpx.post(_URL_SEND, params={"access_token": tok},
-                           json=body, timeout=10)
-            j = r.json()
-            if j.get("errcode") != 0:
-                LOG.error("企业微信应用图片推送失败：%s", j)
-                return False
-            return True
-        except Exception as e:
-            LOG.error("企业微信应用图片推送异常：%s", e)
-            return False
+        return False
 
-    def _send_webhook_image(self, png: bytes) -> bool:
-        """群机器人发图片：base64 + md5（原始字节）；上限 2MB。"""
-        if len(png) > 2 * 1024 * 1024:
-            LOG.warning("图片过大（%d 字节），跳过机器人图片推送", len(png))
-            return False
+    def _send_webhook_news(self, articles: list) -> bool:
+        """群机器人同样支持 news 图文消息（最多 8 条图文）。"""
         try:
-            r = httpx.post(self.webhook, json={
-                "msgtype": "image",
-                "image": {"base64": base64.b64encode(png).decode(),
-                          "md5": hashlib.md5(png).hexdigest()}}, timeout=20)
+            r = httpx.post(self.webhook,
+                           json={"msgtype": "news",
+                                 "news": {"articles": articles}},
+                           timeout=10)
             j = r.json() if r.headers.get("content-type", "") \
                 .startswith("application/json") else {}
             if j.get("errcode") != 0:
-                LOG.error("企业微信机器人图片推送失败：%s", j)
+                LOG.error("企业微信机器人图文推送失败：%s", j)
                 return False
             return True
         except Exception as e:
-            LOG.error("企业微信机器人图片推送异常：%s", e)
+            LOG.error("企业微信机器人图文推送异常：%s", e)
             return False
 
-    def push_price_change(self, watch: dict, old_low, new_low,
-                          flights: list, prev: list = None) -> bool:
-        """按配置的格式推送：card=图片（带航司 logo），其余走长文本。
+    def _build_news(self, watch: dict, old_low, new_low, flights: list,
+                    prev: list):
+        """构造图文消息 articles（企微上限 8 条），返回列表或 None。
 
-        图片消息是唯一在企业微信与个人微信都支持的类型；图片渲染失败
-        （缺 Pillow / 中文字体）时退回纯文本。
+        每条图文 = 一个航班：缩略图用航司 logo（显示在标题左侧），
+        标题以航司名开头，描述为起降机场/时刻与舱位，点击跳网页详情。
         """
-        if self.msg_type != "card":
-            return self.send(
-                self.price_change(watch, old_low, new_low, flights, prev))
-        if self.mock:
-            LOG.info("[mock 通知] 图片消息（不实际渲染）")
-            return True
-        if not self.app_ready and not self.webhook:
-            LOG.warning("未配置通知渠道，跳过推送")
-            return False
-        png = self._build_image(watch, old_low, new_low, flights, prev)
-        if png:
-            ok = True
-            if self.app_ready:
-                ok = self._send_app_image(png) and ok
-            if self.webhook:
-                ok = self._send_webhook_image(png) and ok
-            if ok:
-                return True
-            LOG.warning("图片推送失败，回退纯文本重试")
-        else:
-            LOG.warning("图片渲染不可用（缺 Pillow/字体），回退纯文本")
-        return self.send(
-            self.price_change(watch, old_low, new_low, flights, prev))
+        if not self.web_url:
+            return None  # 没有公网地址就取不到 logo/跳转，退回纯文本
+        plat = str(watch.get("platform", "ctrip")).lower()
+        label, basis = _PLAT.get(plat, ("携程", "含税"))
+        exact, bycode, bygroup = prev_index(prev)
+        top = sorted(flights, key=lambda f: f["price"])
+        disp = []
+        for f in top:
+            old = old_price(f, exact, bycode, bygroup)
+            tag = ""
+            if old is None:
+                if prev:
+                    tag = "🆕"
+            elif f["price"] < old:
+                tag = f"↓{int(old - f['price'])}"
+            elif f["price"] > old:
+                tag = f"↑{int(f['price'] - old)}"
+            if prev and not tag:
+                continue  # 只列有变化的航班
+            disp.append((f, tag))
+        changed = sum(1 for _, t in disp if t)
+        if prev and not disp:
+            disp = [(f, "") for f in top[:8]]  # 强制推送时列最低价前几班
 
-    def _build_image(self, watch: dict, old_low, new_low, flights: list,
-                     prev: list):
-        """渲染价目表图片；返回 PNG 字节，失败返回 None。"""
-        try:
-            plat = str(watch.get("platform", "ctrip")).lower()
-            label, basis = _PLAT.get(plat, ("携程", "含税"))
-            exact, bycode, bygroup = prev_index(prev)
-            top = sorted(flights, key=lambda f: f["price"])
-            disp = []
-            for f in top:
-                old = old_price(f, exact, bycode, bygroup)
-                tag = ""
-                if old is None:
-                    if prev:
-                        tag = "新"  # 图片字体不含 emoji，用汉字替代
-                elif f["price"] < old:
-                    tag = f"↓{int(old - f['price'])}"
-                elif f["price"] > old:
-                    tag = f"↑{int(f['price'] - old)}"
-                if prev and not tag:
-                    continue  # 只列有变化的航班
-                disp.append((f, tag))
-            changed = sum(1 for _, t in disp if t)
-            if prev and not disp:
-                disp = [(f, "") for f in top[:6]]
-            if old_low is None:
-                head = f"开始监控 · 当前最低价 ¥{new_low} · 共 {len(top)} 班"
-            else:
-                diff = new_low - int(old_low)
-                arrow = (f"↓{-diff}" if diff < 0
-                         else f"↑{diff}" if diff > 0 else "持平")
-                head = (f"最低价 ¥{int(old_low)} → ¥{new_low}（{arrow}）· "
-                        f"共 {len(top)} 班"
+        url = f"{self.web_url}/#watch/{watch['id']}"
+
+        def _logo(f):
+            return (f"{self.web_url}/logos/"
+                    f"{str(f['code'])[:2].upper()}.png")
+
+        route = (f"{_city(watch['from_code'])}→"
+                 f"{_city(watch['to_code'])}")
+        date = str(watch.get("dep_date", ""))
+        if old_low is None:
+            head = f"开始监控 · 当前最低价 ¥{new_low}"
+        else:
+            diff = new_low - int(old_low)
+            arrow = (f"↓{-diff}" if diff < 0
+                     else f"↑{diff}" if diff > 0 else "持平")
+            head = f"最低价 ¥{int(old_low)} → ¥{new_low}（{arrow}）"
+        arts = []
+        for i, (f, tag) in enumerate(disp[:8]):
+            cross = " +1天" if f.get("cross") else ""
+            name = f.get("airline", "") or ""
+            if i == 0:
+                # 首条带上航线与汇总，其余条目标题尽量留给航班信息
+                title = (f"{route} {date[5:] or date} · {f['code']} "
+                         f"¥{f['price']} {tag}")
+                desc = (f"[{label}{basis}] {head} · 共 {len(top)} 班"
                         + (f"，{changed} 班有变化" if changed else ""))
-            rows = [(f["code"], f.get("airline", ""),
-                     _ap(f.get("dep_ap")), f["dep"],
-                     _ap(f.get("arr_ap")), f["arr"],
-                     f["price"], tag, f.get("cabin", ""))
-                    for f, tag in disp]
-            route = (f"{_city(watch['from_code'])}→"
-                     f"{_city(watch['to_code'])}")
-            return render_price_image(
-                route, str(watch.get("dep_date", "")), label, basis,
-                head, rows)
-        except Exception as e:
-            LOG.error("生成价格图片失败：%s", e)
-            return None
+            else:
+                title = f"{name} {f['code']} ¥{f['price']} {tag}"
+                desc = (f"{_ap(f.get('dep_ap'))} {f['dep']}→"
+                        f"{_ap(f.get('arr_ap'))} {f['arr']}{cross} · "
+                        f"{f.get('cabin', '')}")
+            arts.append({
+                "title": _clip(title.strip(), 40),
+                "description": _clip(desc, 100),
+                "url": url,
+                "picurl": _logo(f),
+            })
+        return arts
 
 
 def _ap(name: str) -> str:
