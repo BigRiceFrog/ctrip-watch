@@ -68,6 +68,17 @@ def old_price(rec: dict, exact: dict, bycode: dict, bygroup: dict):
     return bygroup.get(k)
 
 
+def _strip_md(text: str) -> str:
+    """markdown → 纯文本：去掉 ** 加粗与行首 > 引用，避免个人微信原样显示。"""
+    out = []
+    for ln in str(text or "").splitlines():
+        ln = ln.replace("**", "")
+        if ln.startswith(">"):
+            ln = ln.lstrip(">").lstrip()
+        out.append(ln)
+    return "\n".join(out)
+
+
 class Notifier:
     def __init__(self, cfg: dict):
         n = cfg.get("notify", {}) or {}
@@ -87,10 +98,14 @@ class Notifier:
         if not self.webhook:
             LOG.warning("未配置 notify.webhook，跳过推送")
             return False
-        # 企业微信 markdown 上限 4096 字节；中文每字 3 字节，按 1200 字分段
-        for i in range(0, len(text), 1200):
-            body = {"msgtype": "markdown",
-                    "markdown": {"content": text[i:i + 1200]}}
+        # 用 text 而非 markdown：企业微信消息经常转发到个人微信查看，
+        # 个人微信不渲染 markdown（** 和 > 会原样显示），text 类型
+        # 在两端都能正常显示。text 上限 2048 字节，中文每字 3 字节，
+        # 按 600 字分段。
+        plain = _strip_md(text)
+        for i in range(0, len(plain), 600):
+            body = {"msgtype": "text",
+                    "text": {"content": plain[i:i + 600]}}
             try:
                 r = httpx.post(self.webhook, json=body, timeout=10)
                 j = r.json() if r.headers.get("content-type", "") \
