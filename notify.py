@@ -30,6 +30,12 @@ _CITY = {
 }
 
 
+def _clip(s, n: int) -> str:
+    """按字符截断（企微对卡片各字段有字数上限，超长会整条被拒）。"""
+    s = str(s or "")
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
 def _city(code) -> str:
     return _CITY.get(str(code or "").upper(), str(code or ""))
 
@@ -302,53 +308,58 @@ class Notifier:
             tag = ""
             if old is None:
                 if prev:
-                    tag, changed = " 🆕", changed + 1
+                    tag, changed = "🆕", changed + 1
             elif f["price"] < old:
-                tag = f" ↓{int(old - f['price'])}"
+                tag = f"↓{int(old - f['price'])}"
                 changed += 1
             elif f["price"] > old:
-                tag = f" ↑{int(f['price'] - old)}"
+                tag = f"↑{int(f['price'] - old)}"
                 changed += 1
             if prev and not tag:
                 continue  # 卡片只列有变化的航班
-            cross = "（+1天）" if f.get("cross") else ""
+            cross = "+1" if f.get("cross") else ""
             rows.append({
-                "keyname": str(f["code"])[:14],
-                "value": (f"{_ap(f.get('dep_ap'))} {f['dep']}→"
-                          f"{_ap(f.get('arr_ap'))} {f['arr']}{cross} "
-                          f"¥{f['price']}{tag} {f['cabin']}")[:168]})
+                "keyname": _clip(f["code"], 16),
+                "value": _clip(
+                    f"{_ap(f.get('dep_ap'))} {f['dep']}→"
+                    f"{_ap(f.get('arr_ap'))} {f['arr']}{cross} "
+                    f"¥{f['price']} {tag}", 56)})
         if prev and not rows:
-            # 强制推送但无变化：列最低价前 10 班，避免空卡片
-            rows = [{"keyname": str(f["code"])[:14],
-                     "value": (f"{_ap(f.get('dep_ap'))} {f['dep']}→"
-                               f"{_ap(f.get('arr_ap'))} {f['arr']} "
-                               f"¥{f['price']} {f['cabin']}")[:168]}
-                    for f in top[:10]]
+            # 手动强制推送但没有变化：列最低价前几班，避免空卡片
+            rows = [{"keyname": _clip(f["code"], 16),
+                     "value": _clip(f"{_ap(f.get('dep_ap'))} {f['dep']}→"
+                                    f"{_ap(f.get('arr_ap'))} {f['arr']} "
+                                    f"¥{f['price']}", 56)}
+                    for f in top[:6]]
         date = str(watch.get("dep_date", ""))
-        title = (f"✈️ {_city(watch['from_code'])}→"
-                 f"{_city(watch['to_code'])} {date[5:] or date}")
+        title = _clip(f"✈️ {_city(watch['from_code'])}→"
+                      f"{_city(watch['to_code'])} {date[5:] or date}", 26)
         if old_low is None:
-            desc = f"开始监控 · 最低价 ¥{new_low}"
-            sub = f"[{label}{basis}] 共 {len(top)} 班（首次快照）"
+            desc = _clip(f"开始监控 · 最低价 ¥{new_low}", 30)
+            sub = _clip(f"[{label}{basis}] 共 {len(top)} 班（首次快照）", 60)
         else:
             diff = new_low - int(old_low)
             arrow = (f"↓{-diff}" if diff < 0
                      else f"↑{diff}" if diff > 0 else "持平")
-            desc = f"最低价 ¥{int(old_low)} → ¥{new_low}（{arrow}）"
-            sub = (f"[{label}{basis}] 共 {len(top)} 班 · "
-                   f"{changed} 班价格有变化" if changed else
-                   f"[{label}{basis}] 共 {len(top)} 班 · 价格无变化")
+            desc = _clip(f"最低价 ¥{int(old_low)} → ¥{new_low}（{arrow}）", 30)
+            if changed:
+                more = "等" if changed > len(rows) else ""
+                sub = _clip(f"[{label}{basis}] 共 {len(top)} 班 · "
+                            f"{changed} 班有变化{more}", 60)
+            else:
+                sub = _clip(f"[{label}{basis}] 共 {len(top)} 班 · 价格无变化", 60)
         card = {
             "card_type": "text_notice",
             "source": {"desc": "ctrip-watch"},
             "main_title": {"title": title, "desc": desc},
             "sub_title_text": sub,
-            "horizontal_content_list": rows[:10],
+            # 企微协议上限 6 条，keyname ≤20 字，value ≤60 字
+            "horizontal_content_list": rows[:6],
         }
         if self.web_url and watch.get("id"):
             url = f"{self.web_url}/#watch/{watch['id']}"
             card["jump_list"] = [{"type": 2, "url": url,
-                                  "title": "查看全部航班与历史走势"}]
+                                  "title": "查看全部航班"}]
             card["card_action"] = {"type": 2, "url": url}
         return card
 
@@ -370,6 +381,11 @@ class Notifier:
             ok = self._send_app_card(card) and ok
         if self.webhook:
             ok = self._send_webhook_card(card) and ok
+        if not ok:
+            # 卡片被拒（字段超限、机器人不支持等）时回退纯文本，至少别丢消息
+            LOG.warning("模板卡片推送失败，回退为纯文本重试")
+            ok = self.send(self.price_change(watch, old_low, new_low,
+                                             flights, prev))
         return ok
 
     def _send_app_card(self, card: dict) -> bool:
