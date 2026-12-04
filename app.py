@@ -82,7 +82,8 @@ def _shutdown():
 
 
 # ---------- 访问鉴权（页面口令）----------
-_OPEN_PATHS = {"/login", "/logout", "/favicon.ico", "/logo.svg"}
+_OPEN_PATHS = {"/login", "/logout", "/favicon.ico", "/favicon.png",
+               "/logo-icon.svg"}
 
 
 @app.middleware("http")
@@ -127,10 +128,16 @@ def login_page():
     return FileResponse(os.path.join(ROOT, "web", "login.html"))
 
 
-@app.get("/logo.svg")
-def logo_file():
-    return FileResponse(os.path.join(ROOT, "web", "logo.svg"),
+@app.get("/logo-icon.svg")
+def logo_icon():
+    return FileResponse(os.path.join(ROOT, "web", "logo-icon.svg"),
                         media_type="image/svg+xml")
+
+
+@app.get("/favicon.png")
+def favicon_png():
+    return FileResponse(os.path.join(ROOT, "web", "favicon.png"),
+                        media_type="image/png")
 
 
 @app.post("/login")

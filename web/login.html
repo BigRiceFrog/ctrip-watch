@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 - 携程票价监控</title>
-<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="icon" type="image/png" sizes="180x180" href="/favicon.png">
+<link rel="apple-touch-icon" href="/favicon.png">
 <style>
 :root{--bg:#0f1420;--card:#171e2e;--line:#26304a;--tx:#dfe6f3;--mut:#8b98b8;--acc:#3b82f6;--bad:#ef4444}
 *{box-sizing:border-box}
@@ -13,7 +14,8 @@ font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;
 display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;
 padding:32px 28px;width:100%;max-width:360px;box-shadow:0 8px 32px rgba(0,0,0,.4)}
-.brand{display:block;height:56px;width:auto;margin:0 auto 10px}
+.brand{display:block;height:74px;width:auto;margin:0 auto 12px}
+h1{margin:0 0 6px;font-size:20px;text-align:center}
 .sub{color:var(--mut);font-size:13px;text-align:center;margin-bottom:24px}
 label{display:block;font-size:13px;color:var(--mut);margin:14px 0 6px}
 input{width:100%;background:#0d1220;border:1px solid var(--line);color:var(--tx);
@@ -28,7 +30,8 @@ button:disabled{opacity:.6;cursor:not-allowed}
 </head>
 <body>
 <form class="card" onsubmit="return go(event)">
-  <img class="brand" src="/logo.svg" alt="机票监控">
+  <img class="brand" src="/logo-icon.svg" alt="机票监控">
+  <h1>机票票价监控</h1>
   <div class="sub">请输入账户密码</div>
   <label>用户名</label>
   <input id="u" autocomplete="username" required autofocus>
