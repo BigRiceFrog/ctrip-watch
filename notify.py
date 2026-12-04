@@ -1,4 +1,4 @@
-﻿"""企业微信通知：群机器人 webhook 与自建应用（corpid/secret/agentid）。
+"""企业微信通知：群机器人 webhook 与自建应用（corpid/secret/agentid）。
 
 两种渠道可任选其一，也可同时配置（都填则两边都发）。消息格式三选一：
 「图文消息」（每班一条，缩略图为航司 logo）、纯文本、Markdown。
@@ -193,11 +193,15 @@ class Notifier:
                         "跳过推送")
             return False
         # 两个渠道都启用时同时发送，任一渠道失败都记日志并返回 False
+        chans = []
         ok = True
         if self.app_ready and self.use_app:
+            chans.append("企业微信应用")
             ok = self._send_app(text) and ok
         if self.webhook_ready:
+            chans.append("群机器人")
             ok = self._send_webhook(text) and ok
+        LOG.info("推送渠道：%s", " + ".join(chans))
         return ok
 
     def _send_webhook(self, text: str) -> bool:
@@ -347,19 +351,24 @@ class Notifier:
                      len(self._build_news(watch, old_low, new_low,
                                           flights, prev) or []))
             return True
-        if not self.app_ready and not self.webhook:
-            LOG.warning("未配置通知渠道，跳过推送")
+        if not self.enabled:
+            LOG.warning("未启用任何通知渠道（检查开关与 webhook/应用配置），"
+                        "跳过推送")
             return False
         arts = self._build_news(watch, old_low, new_low, flights, prev)
         if not arts:
             LOG.info("未配置站点地址，图文消息无法带 logo，回退纯文本")
             return self.send(
                 self.price_change(watch, old_low, new_low, flights, prev))
+        chans = []
         ok = True
-        if self.app_ready:
+        if self.app_ready and self.use_app:
+            chans.append("企业微信应用")
             ok = self._send_app_news(arts) and ok
-        if self.webhook:
+        if self.webhook_ready:
+            chans.append("群机器人")
             ok = self._send_webhook_news(arts) and ok
+        LOG.info("推送渠道：%s", " + ".join(chans))
         if not ok:
             LOG.warning("图文消息推送失败，回退纯文本重试")
             return self.send(
