@@ -47,6 +47,14 @@ def _clip(s, n: int) -> str:
 def _city(code) -> str:
     return _CITY.get(str(code or "").upper(), str(code or ""))
 
+
+def _date_md(s) -> str:
+    """'2026-02-02' → '2月2日'（图文标题里省空间，未知格式原样返回）。"""
+    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})", str(s or ""))
+    if not m:
+        return str(s or "")
+    return f"{int(m.group(2))}月{int(m.group(3))}日"
+
 _URL_TOKEN = "https://qyapi.weixin.qq.com/cgi-bin/gettoken"
 _URL_SEND = "https://qyapi.weixin.qq.com/cgi-bin/message/send"
 # (corpid, secret) → (access_token, 过期时间)
@@ -477,7 +485,7 @@ class Notifier:
             d, a = _ap(f.get("dep_ap")), _ap(f.get("arr_ap"))
             # 模仿携程航班卡片的阅读顺序：时刻/机场在前，航司+航班号+价格在后。
             # 微信图文列表第 2 条起不显示 description，所以信息全放标题。
-            line1 = f"{f['dep']} {d} → {f['arr']} {a}{cross}"
+            line1 = f"{_date_md(date)} {f['dep']} {d} → {f['arr']} {a}{cross}"
             cabin = str(f.get("cabin", "") or "").replace("经济舱", "")
             line2 = f"{name} {f['code']} · ¥{f['price']}{tag}"
             if cabin:
