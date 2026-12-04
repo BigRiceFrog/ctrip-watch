@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4FB8F7"/>
+      <stop offset="1" stop-color="#1D5FE0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 亮蓝底：16px 标签页下也不会和深色标签栏糊在一起 -->
+  <rect x="0" y="0" width="64" height="64" rx="14" fill="url(#bg)"/>
+
+  <!-- 白色纸飞机，放大加粗，小尺寸可辨 -->
+  <g transform="translate(0 9.8) scale(0.4)">
+    <path d="M8 58 L152 2 L102 102 L71 85 L55 109 Z" fill="#FFFFFF"/>
+    <path d="M8 58 L152 2 L40 78 Z" fill="#F0F7FF"/>
+    <path d="M150 5 L40 78" stroke="#2E7BE8" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+    <path d="M40 78 L71 85 L55 109 Z" fill="#D6E8FF" stroke="#2E7BE8" stroke-width="1.8" stroke-linejoin="round"/>
+  </g>
+</svg>
