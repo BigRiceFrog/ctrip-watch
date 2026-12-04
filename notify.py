@@ -166,6 +166,9 @@ class Notifier:
         # 会让 URL 非法导致卡片图标/跳转全部失效，这里统一清洗。
         self.web_url = _clean_url(n.get("web_url", ""))
         self.min_change = float(n.get("min_change", 10))
+        # 渠道独立开关：默认都开（保持旧行为），用户可只留其中一个
+        self.use_webhook = bool(n.get("use_webhook", True))
+        self.use_app = bool(n.get("use_app", True))
         # mock=1 时只打日志不真发（本机验证用）
         self.mock = bool(n.get("mock", False))
 
@@ -174,21 +177,26 @@ class Notifier:
         return bool(self.corp_id and self.app_secret and self.agent_id)
 
     @property
+    def webhook_ready(self) -> bool:
+        return bool(self.webhook) and self.use_webhook
+
+    @property
     def enabled(self) -> bool:
-        return bool(self.webhook) or self.app_ready
+        return self.webhook_ready or (self.app_ready and self.use_app)
 
     def send(self, text: str) -> bool:
         if self.mock:
             LOG.info("[mock 通知]\n%s", text)
             return True
-        if not self.app_ready and not self.webhook:
-            LOG.warning("未配置通知渠道（webhook 或企业微信应用），跳过推送")
+        if not self.enabled:
+            LOG.warning("未启用任何通知渠道（检查开关与 webhook/应用配置），"
+                        "跳过推送")
             return False
-        # 两种渠道都配置时同时发送，任一渠道失败都记日志并返回 False
+        # 两个渠道都启用时同时发送，任一渠道失败都记日志并返回 False
         ok = True
-        if self.app_ready:
+        if self.app_ready and self.use_app:
             ok = self._send_app(text) and ok
-        if self.webhook:
+        if self.webhook_ready:
             ok = self._send_webhook(text) and ok
         return ok
 

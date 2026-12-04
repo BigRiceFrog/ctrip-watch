@@ -67,15 +67,9 @@ class Poller:
             LOG.info("开始轮询用户 %s：%d 条关注，间隔 %d±%d 分钟",
                      u["username"], len(watches), s["interval_minutes"],
                      s["jitter_minutes"])
-            notifier = Notifier({"notify": {
-                "webhook": s["webhook"],
-                "corp_id": s["corp_id"],
-                "agent_id": s["agent_id"],
-                "app_secret": s["app_secret"],
-                "touser": s["touser"],
-                "msg_type": s["msg_type"],
-                "min_change": s["min_change"],
-                "mock": s["mock"]}})
+            # user_settings 的键与 Notifier 期望一致，整体传入即可
+            # （含两个渠道开关、应用凭证与站点地址）
+            notifier = Notifier({"notify": s})
             for i, w in enumerate(watches):
                 try:
                     self.check_watch(w, uid, notifier)

@@ -22,6 +22,7 @@ DEFAULT_SETTINGS = {"webhook": "", "corp_id": "", "agent_id": "",
                     "app_secret": "", "touser": "@all", "msg_type": "card",
                     "web_url": "",
                     "wecom_token": "", "wecom_aes_key": "",
+                    "use_webhook": 1, "use_app": 1,
                     "min_change": 0, "mock": 0,
                     "interval_minutes": 300, "jitter_minutes": 5}
 
@@ -129,7 +130,9 @@ def init():
                          ("msg_type", "TEXT DEFAULT 'card'"),
                          ("web_url", "TEXT DEFAULT ''"),
                          ("wecom_token", "TEXT DEFAULT ''"),
-                         ("wecom_aes_key", "TEXT DEFAULT ''")):
+                         ("wecom_aes_key", "TEXT DEFAULT ''"),
+                         ("use_webhook", "INTEGER DEFAULT 1"),
+                         ("use_app", "INTEGER DEFAULT 1")):
             if col not in scols:
                 c.execute(
                     f"ALTER TABLE user_settings ADD COLUMN {col} {ddl}")
@@ -259,7 +262,8 @@ def get_settings(uid: int) -> dict:
         if d.get(k) is not None:
             out[k] = d[k]
     out["last_poll"] = d.get("last_poll", 0)
-    out["mock"] = bool(out["mock"])
+    for k in ("mock", "use_webhook", "use_app"):
+        out[k] = bool(out[k])
     return out
 
 
@@ -268,6 +272,7 @@ def update_settings(uid: int, **kw):
               "app_secret": str, "touser": str, "msg_type": str,
               "web_url": str,
               "wecom_token": str, "wecom_aes_key": str,
+              "use_webhook": int, "use_app": int,
               "min_change": float, "mock": int,
               "interval_minutes": int, "jitter_minutes": int}
     with _LOCK, _conn() as c:

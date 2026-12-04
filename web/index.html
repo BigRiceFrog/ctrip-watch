@@ -147,6 +147,10 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
     <input id="c-waeskey" placeholder="43 位 EncodingAESKey" style="flex:1;min-width:200px">
   </div>
   <div class="row" style="margin-bottom:10px">
+    <label class=mut><input id="c-uhook" type="checkbox" style="vertical-align:middle"> 启用群机器人 webhook</label>
+    <label class=mut><input id="c-uapp" type="checkbox" style="vertical-align:middle"> 启用企业微信应用</label>
+  </div>
+  <div class="row" style="margin-bottom:10px">
     <label class=mut>群机器人 webhook</label>
     <input id="c-hook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...（可与上方应用同时使用）" style="flex:1;min-width:260px">
   </div>
@@ -155,7 +159,7 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
     <button onclick="saveConfig()">保存设置</button>
     <span id="cmsg" class="mut"></span>
   </div>
-  <div class="mut" style="margin-top:8px">两种渠道可任选其一，也可都填（都会收到消息）；「格式」对两种渠道都生效（模板卡片=MP 同款卡片样式，个人微信也能正常渲染）。webhook：群设置 → 群机器人 → 添加「自定义机器人」。应用：管理后台创建自建应用后，在「接收消息 → 设置API接收」填回调地址 <b id="c-cb">https://你的域名/wecom/callback/你的用户ID</b>，Token / EncodingAESKey 填到上方两个框（每个用户独立，AESKey 为 43 位）；校验通过后在同一弹窗配置企业可信IP。「站点地址」填你的 DDNS/反代地址，卡片点击即可跳到对应关注的历史页。</div>
+  <div class="mut" style="margin-top:8px">上方两个开关控制实际使用哪些渠道：都勾=两边都发，只勾一个=只发那一个（未勾的即使填了地址也不会发）。「格式」对两种渠道都生效（图文消息=MP 同款卡片样式，个人微信也能正常渲染）。webhook：群设置 → 群机器人 → 添加「自定义机器人」。应用：管理后台创建自建应用后，在「接收消息 → 设置API接收」填回调地址 <b id="c-cb">https://你的域名/wecom/callback/你的用户ID</b>，Token / EncodingAESKey 填到上方两个框（每个用户独立，AESKey 为 43 位）；校验通过后在同一弹窗配置企业可信IP。「站点地址」填你的 DDNS/反代地址，卡片点击即可跳到对应关注的历史页。</div>
 </section>
 
 <section id="detail" style="display:none">
@@ -313,6 +317,7 @@ async function loadConfig(){
     $('c-type').value=c.msg_type||'card';
     $('c-url').value=c.web_url||'';
     $('c-wtoken').value=c.wecom_token||'';$('c-waeskey').value=c.wecom_aes_key||'';
+    $('c-uhook').checked=c.use_webhook!==false;$('c-uapp').checked=c.use_app!==false;
     if(c.callback_path)$('c-cb').textContent=location.origin+c.callback_path;
     $('c-mock').checked=!!c.mock;}catch(e){}
 }
@@ -325,7 +330,9 @@ async function saveConfig(){
     app_secret:$('c-secret').value.trim(),touser:$('c-touser').value.trim()||'@all',
     msg_type:$('c-type').value,web_url:$('c-url').value.trim(),
     wecom_token:$('c-wtoken').value.trim(),
-    wecom_aes_key:$('c-waeskey').value.trim(),mock:$('c-mock').checked};
+    wecom_aes_key:$('c-waeskey').value.trim(),
+    use_webhook:$('c-uhook').checked,use_app:$('c-uapp').checked,
+    mock:$('c-mock').checked};
   try{await j('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     $('cmsg').textContent='已保存并生效';refreshState();}
   catch(e){$('cmsg').textContent='保存失败：'+e.message}
