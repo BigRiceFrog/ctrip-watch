@@ -485,11 +485,16 @@ class Notifier:
             d, a = _ap(f.get("dep_ap")), _ap(f.get("arr_ap"))
             # 模仿携程航班卡片的阅读顺序：时刻/机场在前，航司+航班号+价格在后。
             # 微信图文列表第 2 条起不显示 description，所以信息全放标题。
-            line1 = f"{_date_md(date)} {f['dep']} {d} → {f['arr']} {a}{cross}"
+            # 日期只放第一条：大图位空间大；其余条目标题只有两行，
+            # 加日期会让第一行折行，把航司/价格那行挤没。
+            line1 = f"{f['dep']} {d} → {f['arr']} {a}{cross}"
             cabin = str(f.get("cabin", "") or "").replace("经济舱", "")
-            line2 = f"{name} {f['code']} · ¥{f['price']}{tag}"
+            who = f"{name} {f['code']}".strip()
+            line2 = f"{who} · ¥{f['price']}{tag}"
             if cabin:
                 line2 += f" · {cabin}"
+            if i == 0 and date:
+                line2 = f"{_date_md(date)} {line2}"
             title = f"{line1}\n{line2}"
             if i == 0:
                 desc = (f"[{label}{basis}] {route} {date} · {head} · "
