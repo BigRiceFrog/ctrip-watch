@@ -325,13 +325,14 @@ class Notifier:
                 return False
         return True
 
-    def _send_qq(self, text: str) -> bool:
+    def _send_qq(self, text: str, force_md: bool = False) -> bool:
         """QQ 官方机器人发消息：支持群聊 / 私聊，文本或 Markdown。
 
         msg_type=0 用 content；msg_type=2 用 markdown.content，
         两者不能同时有值。QQ 不认识企微的 <font color>，需先清洗。
+        force_md=1 时无视全局 msg_type 强制走 Markdown（card 格式下的 QQ 专用图文）。
         """
-        md = self.msg_type == "markdown"
+        md = force_md or self.msg_type == "markdown"
         content = _qq_md(text) if md else _strip_md(text)
         scene = "groups" if self.qq_recv_type == "group" else "users"
         url = (f"{_QQ_API}/v2/{scene}/"
@@ -487,10 +488,11 @@ class Notifier:
             chans.append("群机器人")
             ok = self._send_webhook_news(arts) and ok
         if self.qq_ready:
-            # QQ 官方机器人没有企微 news 卡片，按纯文本推送同一份变价内容
+            # QQ 无 news 卡片，用带航司 logo 的 Markdown 模拟图文混排；
+            # 企微应用 / 群机器人的 news 推送路径保持原样
             chans.append("QQ机器人")
-            ok = self._send_qq(self.price_change(
-                watch, old_low, new_low, flights, prev)) and ok
+            ok = self._send_qq(self._build_qq_md(
+                watch, old_low, new_low, flights, prev), force_md=True) and ok
         LOG.info("推送渠道：%s", " + ".join(chans))
         if not ok:
             LOG.warning("图文消息推送失败，回退纯文本重试")
@@ -624,6 +626,60 @@ class Notifier:
                 "picurl": _logo(f),
             })
         return arts
+
+    def _build_qq_md(self, watch: dict, old_low, new_low, flights: list,
+                     prev: list) -> str:
+        """构造 QQ 专用 Markdown：标题 + 内嵌航司 logo 的航班列表。
+
+        QQ 官方机器人没有企微 news 卡片类型，用 Markdown 内嵌公网 logo
+        模拟「图文混排」。企微的 _build_news / 图文推送完全不走这里。
+        """
+        plat = str(watch.get("platform", "ctrip")).lower()
+        label, basis = _PLAT.get(plat, ("携程", "含税"))
+        route = (f"{_city(watch['from_code'])} → "
+                 f"{_city(watch['to_code'])}")
+        date = str(watch.get("dep_date", ""))
+        if old_low is None:
+            price_line = f"当前最低价 **¥{new_low}**"
+        else:
+            diff = int(new_low) - int(old_low)
+            arrow = (f"↓{abs(diff)}" if diff < 0
+                     else f"↑{diff}" if diff > 0 else "持平")
+            price_line = f"最低价 ¥{int(old_low)} → **¥{new_low}**（{arrow}）"
+
+        exact, bycode, bygroup = prev_index(prev)
+        top = sorted(flights, key=lambda f: f["price"])
+        base = str(self.web_url or "").rstrip("/")
+        url = f"{base}/#watch/{watch['id']}" if base else ""
+        lines = [
+            "# ✈️ 机票价格提醒",
+            f"**[{label}] {route} {date}**（{basis}）",
+            price_line,
+            "",
+        ]
+        for f in top:
+            old = old_price(f, exact, bycode, bygroup)
+            if old is None:
+                tag = " 🆕"
+            elif f["price"] < old:
+                tag = f" ↓{int(old - f['price'])}"
+            elif f["price"] > old:
+                tag = f" ↑{int(f['price'] - old)}"
+            else:
+                tag = ""
+            d, a = _ap(f.get("dep_ap")), _ap(f.get("arr_ap"))
+            cross = " +1天" if f.get("cross") else ""
+            name = str(f.get("airline", "") or "")
+            code = str(f.get("code", "") or "").upper()
+            logo = f"{base}/logos/{code[:2]}.png" if base and code else ""
+            img = f"![{name or code} #36px]({logo}) " if logo else ""
+            lines.append(
+                f"{img}**{name} {code}** ¥{f['price']}{tag}")
+            lines.append(
+                f"　{f['dep']} {d} → {f['arr']} {a}{cross}")
+        if url:
+            lines += ["", f"[查看关注详情]({url})"]
+        return "\n".join(lines)
 
 
 def _ap(name: str) -> str:
