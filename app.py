@@ -4,6 +4,7 @@
 首个管理员：环境变量 USER/PASSWORD（默认 admin/admin，仅用户表为空时生效）；
 之后由管理员在页面新建用户，每用户独立的携程登录态/关注/通知配置。
 """
+import json
 import logging
 import os
 import shutil
@@ -23,6 +24,7 @@ import fliggy
 import session
 import store
 import wecom_callback
+import qq_callback
 from notify import Notifier
 from scheduler import Poller, CRAWLERS
 from session import LoginRelay
@@ -206,6 +208,45 @@ async def wecom_event(request: Request, uid: int, msg_signature: str = "",
     if not encrypt or not c.verify(msg_signature, timestamp, nonce, encrypt):
         raise HTTPException(403, "签名校验失败")
     return PlainTextResponse("success")
+
+
+@app.post("/qq/callback/{uid}")
+async def qq_event(request: Request, uid: int):
+    """QQ 官方机器人 Webhook：地址验证 + 群/私聊事件，记录收到的 OpenID。
+
+    回调地址填 https://你的域名/qq/callback/{用户ID}；
+    AppSecret 取该用户的设置，所以每个用户要用自己的回调 URL。
+    """
+    s = store.get_settings(uid)
+    secret = str(s.get("qq_app_secret") or "")
+    if not secret:
+        raise HTTPException(500, f"用户 {uid} 未配置 QQ AppSecret")
+    body = await request.body()
+    try:
+        payload = json.loads(body)
+    except Exception:
+        raise HTTPException(400, "invalid json")
+    # 配置回调地址时平台发来的验证请求（op=13），不带事件签名头
+    if payload.get("op") == 13:
+        rsp = qq_callback.validation_response(secret, body)
+        if not rsp:
+            raise HTTPException(400, "invalid validation payload")
+        return JSONResponse(rsp)
+    sig = request.headers.get("X-Signature-Ed25519", "")
+    ts = request.headers.get("X-Signature-Timestamp", "")
+    if not qq_callback.verify_event(secret, body, sig, ts):
+        raise HTTPException(403, "签名校验失败")
+    group, user = qq_callback.extract_openids(payload)
+    kw = {}
+    if group:
+        kw["qq_last_group_openid"] = group
+    if user:
+        kw["qq_last_user_openid"] = user
+    if kw:
+        store.update_settings(uid, **kw)
+        LOG.info("用户 %s 收到 QQ OpenID：%s", uid,
+                 " / ".join(f"{k}={v}" for k, v in kw.items()))
+    return JSONResponse({"ok": True})
 
 
 # ---------- 页面 ----------
@@ -459,6 +500,9 @@ def _settings_view(uid: int) -> dict:
             "qq_app_secret": s["qq_app_secret"],
             "qq_recv_type": s["qq_recv_type"],
             "qq_recv_id": s["qq_recv_id"],
+            "qq_last_group_openid": s["qq_last_group_openid"],
+            "qq_last_user_openid": s["qq_last_user_openid"],
+            "qq_callback_path": f"/qq/callback/{uid}",
             "use_webhook": s["use_webhook"],
             "use_app": s["use_app"],
             "use_qq": s["use_qq"],

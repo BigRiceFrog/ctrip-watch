@@ -171,7 +171,13 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
   </div>
   <div class="row" style="margin-bottom:10px">
     <label class=mut>接收者 OpenID</label>
-    <input id="c-qqrecv" placeholder="群 openid 或用户 openid（从机器人收到的消息事件里取）" style="flex:1;min-width:260px">
+    <input id="c-qqrecv" placeholder="群 openid 或用户 openid（@ 机器人后从下方自动获取）" style="flex:1;min-width:260px">
+  </div>
+  <div class="row" style="margin-bottom:10px">
+    <span class=mut>QQ 回调地址：<b id="c-qqcb">https://你的域名/qq/callback/用户ID</b>（填到开放平台「事件订阅与回调地址」，勾选群 @ 消息 / 单聊消息；@ 机器人后下方会自动出现 OpenID）</span>
+  </div>
+  <div class="row" style="margin-bottom:10px">
+    <span class=mut>最近收到：群 <code id="c-qqlastg">暂无</code> <button onclick="fillQQ('group')">填入群</button>　私聊 <code id="c-qqlastu">暂无</code> <button onclick="fillQQ('c2c')">填入私聊</button></span>
   </div>
   <div class="row">
     <label class=mut><input id="c-mock" type="checkbox" style="vertical-align:middle"> 仅打日志不真发(mock)</label>
@@ -341,8 +347,18 @@ async function loadConfig(){
     $('c-uqq').checked=!!c.use_qq;$('c-qqtype').value=c.qq_recv_type||'group';
     $('c-qqapp').value=c.qq_app_id||'';$('c-qqsecret').value=c.qq_app_secret||'';
     $('c-qqrecv').value=c.qq_recv_id||'';
+    if(c.qq_callback_path)$('c-qqcb').textContent=location.origin+c.qq_callback_path;
+    $('c-qqlastg').textContent=c.qq_last_group_openid||'暂无';
+    $('c-qqlastu').textContent=c.qq_last_user_openid||'暂无';
     if(c.callback_path)$('c-cb').textContent=location.origin+c.callback_path;
     $('c-mock').checked=!!c.mock;}catch(e){}
+}
+
+function fillQQ(type){
+  const id=type==='group'?$('c-qqlastg').textContent:$('c-qqlastu').textContent;
+  if(!id||id==='暂无'){alert('还没有收到该类型的 OpenID，先让机器人收到一条消息');return;}
+  $('c-qqrecv').value=id;$('c-qqtype').value=type;
+  $('cmsg').textContent='已填入，记得点「保存设置」';
 }
 
 async function saveConfig(){

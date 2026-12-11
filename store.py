@@ -24,6 +24,7 @@ DEFAULT_SETTINGS = {"webhook": "", "corp_id": "", "agent_id": "",
                     "wecom_token": "", "wecom_aes_key": "",
                     "qq_app_id": "", "qq_app_secret": "",
                     "qq_recv_type": "group", "qq_recv_id": "",
+                    "qq_last_group_openid": "", "qq_last_user_openid": "",
                     "use_webhook": 1, "use_app": 1, "use_qq": 0,
                     "min_change": 0, "mock": 0,
                     "interval_minutes": 300, "jitter_minutes": 5}
@@ -77,6 +78,8 @@ def init():
             qq_app_secret TEXT DEFAULT '',
             qq_recv_type TEXT DEFAULT 'group',
             qq_recv_id TEXT DEFAULT '',
+            qq_last_group_openid TEXT DEFAULT '',
+            qq_last_user_openid TEXT DEFAULT '',
             use_qq INTEGER DEFAULT 0,
             min_change REAL DEFAULT 0,
             mock INTEGER DEFAULT 0,
@@ -144,6 +147,8 @@ def init():
                          ("qq_app_secret", "TEXT DEFAULT ''"),
                          ("qq_recv_type", "TEXT DEFAULT 'group'"),
                          ("qq_recv_id", "TEXT DEFAULT ''"),
+                         ("qq_last_group_openid", "TEXT DEFAULT ''"),
+                         ("qq_last_user_openid", "TEXT DEFAULT ''"),
                          ("use_qq", "INTEGER DEFAULT 0")):
             if col not in scols:
                 c.execute(
@@ -293,6 +298,7 @@ def update_settings(uid: int, **kw):
               "wecom_token": str, "wecom_aes_key": str,
               "qq_app_id": str, "qq_app_secret": str,
               "qq_recv_type": str, "qq_recv_id": str,
+              "qq_last_group_openid": str, "qq_last_user_openid": str,
               "use_webhook": int, "use_app": int, "use_qq": int,
               "min_change": float, "mock": int,
               "interval_minutes": int, "jitter_minutes": int}
