@@ -36,6 +36,8 @@ input[type=date]{cursor:pointer}
 input[type=date]::-webkit-calendar-picker-indicator{filter:invert(.8);
 cursor:pointer;opacity:1}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+/* 仅保留企微群机器人 webhook：隐藏企微应用与 QQ 的配置项（去掉本 class 即可恢复） */
+.opt-hidden{display:none}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
 th{color:var(--mut);font-weight:normal}
@@ -126,17 +128,17 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
     <label class=mut>抖动(分)</label><input id="c-jit" type="number" min="0" style="width:70px">
     <label class=mut>变价阈值(元)</label><input id="c-min" type="number" min="0" step="1" style="width:90px">
   </div>
-  <div class="row" style="margin-bottom:10px">
+  <div class="row opt-hidden" style="margin-bottom:10px">
     <label class=mut>企业ID(corpid)</label>
     <input id="c-corp" placeholder="企业微信 → 我的企业 → 企业ID" style="width:240px">
     <label class=mut>应用AgentId</label>
     <input id="c-agent" placeholder="如 1000002" style="width:110px">
   </div>
   <div class="row" style="margin-bottom:10px">
-    <label class=mut>应用Secret</label>
-    <input id="c-secret" placeholder="自建应用的 Secret" style="flex:1;min-width:220px">
-    <label class=mut>接收人</label>
-    <input id="c-touser" placeholder="@all" style="width:110px">
+    <label class="mut opt-hidden">应用Secret</label>
+    <input id="c-secret" class="opt-hidden" placeholder="自建应用的 Secret" style="flex:1;min-width:220px">
+    <label class="mut opt-hidden">接收人</label>
+    <input id="c-touser" class="opt-hidden" placeholder="@all" style="width:110px">
     <label class=mut>格式</label>
     <select id="c-type"><option value="card">图文消息（带航司logo）</option><option value="text">纯文本</option><option value="markdown">Markdown</option></select>
   </div>
@@ -144,7 +146,7 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
     <label class=mut>站点地址</label>
     <input id="c-url" placeholder="如 https://jp.myctw.dynv6.net:35664（卡片点击跳转用，可留空）" style="flex:1;min-width:260px">
   </div>
-  <div class="row" style="margin-bottom:10px">
+  <div class="row opt-hidden" style="margin-bottom:10px">
     <label class=mut>回调Token</label>
     <input id="c-wtoken" placeholder="「接收消息」配置里的 Token（任意字符串）" style="flex:1;min-width:200px">
     <label class=mut>回调AESKey</label>
@@ -152,31 +154,31 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
   </div>
   <div class="row" style="margin-bottom:10px">
     <label class=mut><input id="c-uhook" type="checkbox" style="vertical-align:middle"> 启用群机器人 webhook</label>
-    <label class=mut><input id="c-uapp" type="checkbox" style="vertical-align:middle"> 启用企业微信应用</label>
+    <label class="mut opt-hidden"><input id="c-uapp" type="checkbox" style="vertical-align:middle"> 启用企业微信应用</label>
   </div>
   <div class="row" style="margin-bottom:10px">
     <label class=mut>群机器人 webhook</label>
-    <input id="c-hook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...（可与上方应用同时使用）" style="flex:1;min-width:260px">
+    <input id="c-hook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." style="flex:1;min-width:260px">
   </div>
-  <div class="row" style="margin-bottom:10px">
+  <div class="row opt-hidden" style="margin-bottom:10px">
     <label class=mut><input id="c-uqq" type="checkbox" style="vertical-align:middle"> 启用 QQ 官方机器人</label>
     <label class=mut>接收方式</label>
     <select id="c-qqtype"><option value="group">群聊（group_openid）</option><option value="c2c">私聊（user_openid）</option></select>
   </div>
-  <div class="row" style="margin-bottom:10px">
+  <div class="row opt-hidden" style="margin-bottom:10px">
     <label class=mut>QQ 机器人 AppID</label>
     <input id="c-qqapp" placeholder="QQ 开放平台 → 机器人 → AppID" style="width:240px">
     <label class=mut>AppSecret</label>
     <input id="c-qqsecret" type="password" placeholder="机器人 AppSecret" style="flex:1;min-width:220px">
   </div>
-  <div class="row" style="margin-bottom:10px">
+  <div class="row opt-hidden" style="margin-bottom:10px">
     <label class=mut>接收者 OpenID</label>
     <input id="c-qqrecv" placeholder="群 openid 或用户 openid（@ 机器人后从下方自动获取）" style="flex:1;min-width:260px">
   </div>
-  <div class="row" style="margin-bottom:10px">
+  <div class="row opt-hidden" style="margin-bottom:10px">
     <span class=mut>OpenID 获取方式：WebSocket 长连接（服务端主动连 QQ，<b>无需公网地址/端口/反代</b>）。在开放平台把回调方式切到「WebSocket」；填好 AppID/AppSecret 保存后状态应为<b id="c-qqws">未连接</b>→连接中。@ 机器人或私聊后下方自动出现 OpenID。</span>
   </div>
-  <div class="row" style="margin-bottom:10px">
+  <div class="row opt-hidden" style="margin-bottom:10px">
     <span class=mut>最近收到：群 <code id="c-qqlastg">暂无</code> <button onclick="fillQQ('group')">填入群</button>　私聊 <code id="c-qqlastu">暂无</code> <button onclick="fillQQ('c2c')">填入私聊</button></span>
   </div>
   <div class="row">
@@ -184,7 +186,7 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
     <button onclick="saveConfig()">保存设置</button>
     <span id="cmsg" class="mut"></span>
   </div>
-  <div class="mut" style="margin-top:8px">上方两个开关控制实际使用哪些渠道：都勾=两边都发，只勾一个=只发那一个（未勾的即使填了地址也不会发）。「格式」对两种渠道都生效（图文消息=MP 同款卡片样式，个人微信也能正常渲染）。webhook：群设置 → 群机器人 → 添加「自定义机器人」。应用：管理后台创建自建应用后，在「接收消息 → 设置API接收」填回调地址 <b id="c-cb">https://你的域名/wecom/callback/你的用户ID</b>，Token / EncodingAESKey 填到上方两个框（每个用户独立，AESKey 为 43 位）；校验通过后在同一弹窗配置企业可信IP。「站点地址」填你的 DDNS/反代地址，卡片点击即可跳到对应关注的历史页。<br>QQ 官方机器人：在 <a href="https://q.qq.com" target="_blank" rel="noopener">QQ 开放平台</a> 创建机器人拿到 AppID / AppSecret（须为<b>正式环境</b>票据，沙箱 openid 与正式不通用），在「事件订阅与回调地址」把回调方式切到 <b>WebSocket</b>，填入 AppID/AppSecret 保存后服务端会自动连上（状态显示「已连接」），无需公网地址、端口或反代。把机器人拉进群 @ 它一条消息（或给它发私聊），下方「最近收到」就会出现 <code>group_openid</code> / <code>user_openid</code>，点「填入群 / 填入私聊」即可。QQ 渠道默认关闭，勾选开关才会推送；QQ 不支持企微图文卡片，卡片格式下会按纯文本推送同一份内容。</div>
+  <div class="mut" style="margin-top:8px">当前只启用企业微信群机器人 webhook：群设置 → 群机器人 → 添加「自定义机器人」，把 Webhook 地址填到上方，勾选「启用群机器人 webhook」再保存即可。「格式」对 webhook 生效（图文消息=MP 同款卡片样式，个人微信也能正常渲染）；「站点地址」填你的 DDNS/反代地址，卡片点击即可跳到对应关注的历史页。企业微信应用与 QQ 机器人渠道的配置已暂时隐藏，保存时会自动关闭这两个渠道；后端推送代码未删除，日后需要恢复可去掉页面中 <code>opt-hidden</code> 这个 class 并撤销保存逻辑里的强制关闭。</div>
 </section>
 
 <section id="detail" style="display:none">
@@ -302,7 +304,8 @@ async function refreshState(){
       c.className='chip '+(st.logged_in?'ok':'bad');
     }
     const cn=$('chip-notify');
-    const chans=s.notify_channels||[];
+    // 前端只保留企微群机器人 webhook，状态只反映 webhook 一个渠道
+    const chans=(s.notify_channels||[]).filter(x=>x.indexOf('群机器人')>=0||x.indexOf('webhook')>=0);
     if(!s.notify_enabled&&!s.notify_mock){cn.textContent='通知：未配置';cn.className='chip warn';}
     else if(s.notify_mock){cn.textContent='通知：mock'+(chans.length?'（'+chans.join('+')+'）':'');cn.className='chip warn';}
     else{cn.textContent='通知：'+(chans.join('+')||'已配置');cn.className='chip ok';}
@@ -330,7 +333,7 @@ async function startLogin(){
 
 async function notifyTest(){
   try{const r=await j('/api/notify/test',{method:'POST'});
-    $('msg').textContent=r.ok?(r.mock?'已 mock 推送（见服务端日志）':'测试消息已推送，请查收'):'推送失败，检查企业ID/Secret/AgentId、webhook 或 QQ 机器人配置';}
+    $('msg').textContent=r.ok?(r.mock?'已 mock 推送（见服务端日志）':'测试消息已推送，请查收'):'推送失败，检查群机器人 webhook 地址';}
   catch(e){$('msg').textContent='失败：'+e.message}
 }
 
@@ -347,14 +350,14 @@ async function loadConfig(){
     $('c-uqq').checked=!!c.use_qq;$('c-qqtype').value=c.qq_recv_type||'group';
     $('c-qqapp').value=c.qq_app_id||'';$('c-qqsecret').value=c.qq_app_secret||'';
     $('c-qqrecv').value=c.qq_recv_id||'';
-    if(c.qq_callback_path)$('c-qqcb').textContent=location.origin+c.qq_callback_path;
+    if(c.qq_callback_path&&$('c-qqcb'))$('c-qqcb').textContent=location.origin+c.qq_callback_path;
     $('c-qqlastg').textContent=c.qq_last_group_openid||'暂无';
     $('c-qqlastu').textContent=c.qq_last_user_openid||'暂无';
     const wsEl=$('c-qqws');
     if(!c.qq_app_id||!c.qq_app_secret){wsEl.textContent='未配置 AppID/Secret';wsEl.style.color='';}
     else if(c.qq_ws_listening){wsEl.textContent='已连接';wsEl.style.color='#2e7d32';}
     else{wsEl.textContent='未连接（检查票据/平台回调方式是否为 WebSocket）';wsEl.style.color='#c62828';}
-    if(c.callback_path)$('c-cb').textContent=location.origin+c.callback_path;
+    if(c.callback_path&&$('c-cb'))$('c-cb').textContent=location.origin+c.callback_path;
     $('c-mock').checked=!!c.mock;}catch(e){}
 }
 
@@ -374,8 +377,9 @@ async function saveConfig(){
     msg_type:$('c-type').value,web_url:$('c-url').value.trim(),
     wecom_token:$('c-wtoken').value.trim(),
     wecom_aes_key:$('c-waeskey').value.trim(),
-    use_webhook:$('c-uhook').checked,use_app:$('c-uapp').checked,
-    use_qq:$('c-uqq').checked,qq_recv_type:$('c-qqtype').value,
+    // 前端只保留企微群机器人 webhook：应用与 QQ 渠道强制关闭（配置项已隐藏）
+    use_webhook:$('c-uhook').checked,use_app:false,
+    use_qq:false,qq_recv_type:$('c-qqtype').value,
     qq_app_id:$('c-qqapp').value.trim(),qq_app_secret:$('c-qqsecret').value.trim(),
     qq_recv_id:$('c-qqrecv').value.trim(),
     mock:$('c-mock').checked};
