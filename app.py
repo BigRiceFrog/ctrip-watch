@@ -25,6 +25,7 @@ import session
 import store
 import wecom_callback
 import qq_callback
+import qq_ws
 from notify import Notifier
 from scheduler import Poller, CRAWLERS
 from session import LoginRelay
@@ -76,11 +77,17 @@ app.mount("/logos", StaticFiles(directory=_LOGOS_DIR), name="logos")
 @app.on_event("startup")
 def _startup():
     poller.start()
+    # 启动 QQ WebSocket 监听（按用户配置建连，失败不影响主服务）
+    try:
+        qq_ws.reload()
+    except Exception as e:
+        LOG.warning("QQ WebSocket 监听启动失败：%s", e)
 
 
 @app.on_event("shutdown")
 def _shutdown():
     poller.shutdown()
+    qq_ws.shutdown()
 
 
 # ---------- 访问鉴权（页面口令）----------
@@ -503,6 +510,7 @@ def _settings_view(uid: int) -> dict:
             "qq_last_group_openid": s["qq_last_group_openid"],
             "qq_last_user_openid": s["qq_last_user_openid"],
             "qq_callback_path": f"/qq/callback/{uid}",
+            "qq_ws_listening": qq_ws.listening(s["qq_app_id"]),
             "use_webhook": s["use_webhook"],
             "use_app": s["use_app"],
             "use_qq": s["use_qq"],
@@ -574,6 +582,12 @@ def api_set_config(req: ConfigReq, request: Request):
         kw["mock"] = int(bool(req.mock))
     store.update_settings(uid, **kw)
     LOG.info("用户 %s 设置已更新", uid)
+    # QQ AppID/Secret 变更或开关切换后，按新配置重建 WebSocket 长连接
+    if any(k in kw for k in ("qq_app_id", "qq_app_secret", "use_qq")):
+        try:
+            qq_ws.reload()
+        except Exception as e:
+            LOG.warning("QQ WebSocket 监听重载失败：%s", e)
     return _settings_view(uid)
 
 
