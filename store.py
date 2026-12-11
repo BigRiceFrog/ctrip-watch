@@ -22,7 +22,9 @@ DEFAULT_SETTINGS = {"webhook": "", "corp_id": "", "agent_id": "",
                     "app_secret": "", "touser": "@all", "msg_type": "card",
                     "web_url": "",
                     "wecom_token": "", "wecom_aes_key": "",
-                    "use_webhook": 1, "use_app": 1,
+                    "qq_app_id": "", "qq_app_secret": "",
+                    "qq_recv_type": "group", "qq_recv_id": "",
+                    "use_webhook": 1, "use_app": 1, "use_qq": 0,
                     "min_change": 0, "mock": 0,
                     "interval_minutes": 300, "jitter_minutes": 5}
 
@@ -71,6 +73,11 @@ def init():
             touser TEXT DEFAULT '@all',
             msg_type TEXT DEFAULT 'card',
             web_url TEXT DEFAULT '',
+            qq_app_id TEXT DEFAULT '',
+            qq_app_secret TEXT DEFAULT '',
+            qq_recv_type TEXT DEFAULT 'group',
+            qq_recv_id TEXT DEFAULT '',
+            use_qq INTEGER DEFAULT 0,
             min_change REAL DEFAULT 0,
             mock INTEGER DEFAULT 0,
             interval_minutes INTEGER DEFAULT 300,
@@ -132,7 +139,12 @@ def init():
                          ("wecom_token", "TEXT DEFAULT ''"),
                          ("wecom_aes_key", "TEXT DEFAULT ''"),
                          ("use_webhook", "INTEGER DEFAULT 1"),
-                         ("use_app", "INTEGER DEFAULT 1")):
+                         ("use_app", "INTEGER DEFAULT 1"),
+                         ("qq_app_id", "TEXT DEFAULT ''"),
+                         ("qq_app_secret", "TEXT DEFAULT ''"),
+                         ("qq_recv_type", "TEXT DEFAULT 'group'"),
+                         ("qq_recv_id", "TEXT DEFAULT ''"),
+                         ("use_qq", "INTEGER DEFAULT 0")):
             if col not in scols:
                 c.execute(
                     f"ALTER TABLE user_settings ADD COLUMN {col} {ddl}")
@@ -164,12 +176,19 @@ def bootstrap_admin(username: str, password: str):
             p, ntf = cfg.get("poll") or {}, cfg.get("notify") or {}
             c.execute(
                 "UPDATE user_settings SET webhook=?,min_change=?,mock=?,"
-                "interval_minutes=?,jitter_minutes=? WHERE user_id=?",
+                "interval_minutes=?,jitter_minutes=?,qq_app_id=?,"
+                "qq_app_secret=?,qq_recv_type=?,qq_recv_id=?,use_qq=? "
+                "WHERE user_id=?",
                 (str(ntf.get("webhook", "") or ""),
                  float(ntf.get("min_change", 0)),
                  int(bool(ntf.get("mock", False))),
                  int(p.get("interval_minutes", 300)),
                  int(p.get("jitter_minutes", 5)),
+                 str(ntf.get("qq_app_id", "") or ""),
+                 str(ntf.get("qq_app_secret", "") or ""),
+                 str(ntf.get("qq_recv_type", "group") or "group"),
+                 str(ntf.get("qq_recv_id", "") or ""),
+                 int(bool(ntf.get("use_qq", False))),
                  cur.lastrowid))
         except Exception:
             pass
@@ -262,7 +281,7 @@ def get_settings(uid: int) -> dict:
         if d.get(k) is not None:
             out[k] = d[k]
     out["last_poll"] = d.get("last_poll", 0)
-    for k in ("mock", "use_webhook", "use_app"):
+    for k in ("mock", "use_webhook", "use_app", "use_qq"):
         out[k] = bool(out[k])
     return out
 
@@ -272,7 +291,9 @@ def update_settings(uid: int, **kw):
               "app_secret": str, "touser": str, "msg_type": str,
               "web_url": str,
               "wecom_token": str, "wecom_aes_key": str,
-              "use_webhook": int, "use_app": int,
+              "qq_app_id": str, "qq_app_secret": str,
+              "qq_recv_type": str, "qq_recv_id": str,
+              "use_webhook": int, "use_app": int, "use_qq": int,
               "min_change": float, "mock": int,
               "interval_minutes": int, "jitter_minutes": int}
     with _LOCK, _conn() as c:

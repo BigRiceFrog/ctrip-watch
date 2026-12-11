@@ -233,9 +233,10 @@ def api_state(request: Request):
                         "saved_at": st.get("saved_at"),
                         "relay_running": relay.running(p, uid),
                         "relay_error": relay.errors.get((p, uid), "")}
+    chans = _notify_channels(s)
     return {"platforms": platforms,
-            "notify_enabled": bool(s["webhook"]) or bool(
-                s["corp_id"] and s["agent_id"] and s["app_secret"]),
+            "notify_enabled": bool(chans),
+            "notify_channels": chans,
             "notify_mock": s["mock"],
             "interval_minutes": s["interval_minutes"],
             "server_time": time.time()}
@@ -417,10 +418,28 @@ class ConfigReq(BaseModel):
     web_url: str | None = None
     wecom_token: str | None = None
     wecom_aes_key: str | None = None
+    qq_app_id: str | None = None
+    qq_app_secret: str | None = None
+    qq_recv_type: str | None = None
+    qq_recv_id: str | None = None
     use_webhook: bool | None = None
     use_app: bool | None = None
+    use_qq: bool | None = None
     min_change: float | None = None
     mock: bool | None = None
+
+
+def _notify_channels(s: dict) -> list:
+    """按开关与必填项算出当前实际可用的通知渠道（页面状态提示用）。"""
+    ch = []
+    if s["use_webhook"] and s["webhook"]:
+        ch.append("企微群机器人")
+    if s["use_app"] and s["corp_id"] and s["agent_id"] and s["app_secret"]:
+        ch.append("企微应用")
+    if (s["use_qq"] and s["qq_app_id"] and s["qq_app_secret"]
+            and s["qq_recv_id"]):
+        ch.append("QQ机器人")
+    return ch
 
 
 def _settings_view(uid: int) -> dict:
@@ -436,15 +455,18 @@ def _settings_view(uid: int) -> dict:
             "web_url": s["web_url"],
             "wecom_token": s["wecom_token"],
             "wecom_aes_key": s["wecom_aes_key"],
+            "qq_app_id": s["qq_app_id"],
+            "qq_app_secret": s["qq_app_secret"],
+            "qq_recv_type": s["qq_recv_type"],
+            "qq_recv_id": s["qq_recv_id"],
             "use_webhook": s["use_webhook"],
             "use_app": s["use_app"],
+            "use_qq": s["use_qq"],
             "min_change": s["min_change"],
             "mock": s["mock"],
             "callback_path": f"/wecom/callback/{uid}",
-            "notify_enabled": bool(
-                (s["use_webhook"] and s["webhook"])
-                or (s["use_app"] and s["corp_id"] and s["agent_id"]
-                    and s["app_secret"]))}
+            "notify_enabled": bool(_notify_channels(s)),
+            "notify_channels": _notify_channels(s)}
 
 
 @app.get("/api/config")
@@ -487,6 +509,17 @@ def api_set_config(req: ConfigReq, request: Request):
         kw["wecom_token"] = req.wecom_token.strip()
     if req.wecom_aes_key is not None:
         kw["wecom_aes_key"] = req.wecom_aes_key.strip()
+    if req.qq_app_id is not None:
+        kw["qq_app_id"] = req.qq_app_id.strip()
+    if req.qq_app_secret is not None:
+        kw["qq_app_secret"] = req.qq_app_secret.strip()
+    if req.qq_recv_id is not None:
+        kw["qq_recv_id"] = req.qq_recv_id.strip()
+    if req.qq_recv_type is not None:
+        rt = req.qq_recv_type.strip().lower()
+        kw["qq_recv_type"] = rt if rt in ("group", "c2c") else "group"
+    if req.use_qq is not None:
+        kw["use_qq"] = int(bool(req.use_qq))
     if req.use_webhook is not None:
         kw["use_webhook"] = int(bool(req.use_webhook))
     if req.use_app is not None:

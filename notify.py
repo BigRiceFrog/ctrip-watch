@@ -1,11 +1,13 @@
-"""企业微信通知：群机器人 webhook 与自建应用（corpid/secret/agentid）。
+"""通知渠道：企业微信（群机器人 webhook / 自建应用）与 QQ 官方机器人。
 
-两种渠道可任选其一，也可同时配置（都填则两边都发）。消息格式三选一：
-「图文消息」（每班一条，缩略图为航司 logo）、纯文本、Markdown。
+各渠道可任选其一，也可同时配置（都填则两边都发）。消息格式三选一：
+「图文消息」（每班一条，缩略图为航司 logo）、纯文本、Markdown；
+QQ 官方机器人不支持企微图文卡片，统一按纯文本或 Markdown 发送。
 """
 import logging
 import re
 import time
+from urllib.parse import quote
 
 import httpx
 
@@ -60,6 +62,13 @@ _URL_SEND = "https://qyapi.weixin.qq.com/cgi-bin/message/send"
 # (corpid, secret) → (access_token, 过期时间)
 _TOKENS = {}
 
+# QQ 官方机器人 v2：统一网关 https://api.bot.qq.com
+# 鉴权：Authorization: QQBot {access_token}，token 有效期 7200 秒
+_QQ_TOKEN_URL = "https://api.bot.qq.com/app/getAppAccessToken"
+_QQ_API = "https://api.bot.qq.com"
+# (app_id, app_secret) → (access_token, 过期时间)
+_QQ_TOKENS = {}
+
 
 def _app_token(corp_id: str, secret: str, refresh: bool = False) -> str:
     """获取/复用企业微信应用 access_token（有效期 7200 秒，提前 60 秒刷新）。"""
@@ -76,6 +85,29 @@ def _app_token(corp_id: str, secret: str, refresh: bool = False) -> str:
         raise RuntimeError(f"gettoken 失败：{j}")
     _TOKENS[key] = (j["access_token"],
                     now + int(j.get("expires_in", 7200)))
+    return j["access_token"]
+
+
+def _qq_token(app_id: str, app_secret: str, refresh: bool = False) -> str:
+    """获取/复用 QQ 开放平台 access_token（提前 60 秒刷新）。
+
+    token 接口失败时仍返回 HTTP 200，业务错误在响应体的 code 里，
+    不能只看 HTTP 状态码；成功响应只有 access_token / expires_in。
+    """
+    key = (app_id, app_secret)
+    now = time.time()
+    if not refresh:
+        cached = _QQ_TOKENS.get(key)
+        if cached and cached[1] - 60 > now:
+            return cached[0]
+    r = httpx.post(_QQ_TOKEN_URL, timeout=10,
+                   json={"appId": app_id, "clientSecret": app_secret})
+    j = r.json()
+    if not j.get("access_token"):
+        raise RuntimeError(f"QQ getAppAccessToken 失败：code={j.get('code')}, "
+                           f"message={j.get('message')}")
+    _QQ_TOKENS[key] = (j["access_token"],
+                       now + int(j.get("expires_in", 7200)))
     return j["access_token"]
 
 
@@ -155,6 +187,13 @@ def _strip_md(text: str) -> str:
     return "\n".join(out)
 
 
+def _qq_md(text: str) -> str:
+    """企微 markdown → QQ markdown：QQ 不渲染 <font color>，去掉即可；
+    其余 ** 加粗、# 标题、> 引用都是 QQ 支持的语法，原样保留。
+    """
+    return _RE_FONT.sub("", str(text or ""))
+
+
 class Notifier:
     def __init__(self, cfg: dict):
         n = cfg.get("notify", {}) or {}
@@ -174,9 +213,16 @@ class Notifier:
         # 会让 URL 非法导致卡片图标/跳转全部失效，这里统一清洗。
         self.web_url = _clean_url(n.get("web_url", ""))
         self.min_change = float(n.get("min_change", 10))
-        # 渠道独立开关：默认都开（保持旧行为），用户可只留其中一个
+        # 渠道独立开关：企微默认都开（保持旧行为），QQ 默认关（需显式启用）
         self.use_webhook = bool(n.get("use_webhook", True))
         self.use_app = bool(n.get("use_app", True))
+        # QQ 官方机器人：AppID + AppSecret + 群/用户 OpenID（默认关）
+        self.qq_app_id = str(n.get("qq_app_id", "") or "").strip()
+        self.qq_app_secret = str(n.get("qq_app_secret", "") or "").strip()
+        rt = str(n.get("qq_recv_type", "group") or "group").strip().lower()
+        self.qq_recv_type = rt if rt in ("group", "c2c") else "group"
+        self.qq_recv_id = str(n.get("qq_recv_id", "") or "").strip()
+        self.use_qq = bool(n.get("use_qq", False))
         # mock=1 时只打日志不真发（本机验证用）
         self.mock = bool(n.get("mock", False))
 
@@ -189,18 +235,24 @@ class Notifier:
         return bool(self.webhook) and self.use_webhook
 
     @property
+    def qq_ready(self) -> bool:
+        return bool(self.use_qq and self.qq_app_id and self.qq_app_secret
+                    and self.qq_recv_id)
+
+    @property
     def enabled(self) -> bool:
-        return self.webhook_ready or (self.app_ready and self.use_app)
+        return (self.webhook_ready or (self.app_ready and self.use_app)
+                or self.qq_ready)
 
     def send(self, text: str) -> bool:
         if self.mock:
             LOG.info("[mock 通知]\n%s", text)
             return True
         if not self.enabled:
-            LOG.warning("未启用任何通知渠道（检查开关与 webhook/应用配置），"
+            LOG.warning("未启用任何通知渠道（检查开关与 webhook/应用/QQ 配置），"
                         "跳过推送")
             return False
-        # 两个渠道都启用时同时发送，任一渠道失败都记日志并返回 False
+        # 多渠道同时发送，任一渠道失败都记日志并返回 False
         chans = []
         ok = True
         if self.app_ready and self.use_app:
@@ -209,6 +261,9 @@ class Notifier:
         if self.webhook_ready:
             chans.append("群机器人")
             ok = self._send_webhook(text) and ok
+        if self.qq_ready:
+            chans.append("QQ机器人")
+            ok = self._send_qq(text) and ok
         LOG.info("推送渠道：%s", " + ".join(chans))
         return ok
 
@@ -269,6 +324,61 @@ class Notifier:
                 LOG.error("企业微信应用推送异常：%s", e)
                 return False
         return True
+
+    def _send_qq(self, text: str) -> bool:
+        """QQ 官方机器人发消息：支持群聊 / 私聊，文本或 Markdown。
+
+        msg_type=0 用 content；msg_type=2 用 markdown.content，
+        两者不能同时有值。QQ 不认识企微的 <font color>，需先清洗。
+        """
+        md = self.msg_type == "markdown"
+        content = _qq_md(text) if md else _strip_md(text)
+        scene = "groups" if self.qq_recv_type == "group" else "users"
+        url = (f"{_QQ_API}/v2/{scene}/"
+               f"{quote(self.qq_recv_id, safe='')}/messages")
+        try:
+            tok = _qq_token(self.qq_app_id, self.qq_app_secret)
+        except Exception as e:
+            LOG.error("QQ 机器人鉴权失败：%s", e)
+            return False
+        headers = {"Authorization": f"QQBot {tok}",
+                   "Content-Type": "application/json; charset=utf-8"}
+        for part in self._split_qq(content, 1200 if md else 1000):
+            body = {"msg_type": 2 if md else 0}
+            if md:
+                body["markdown"] = {"content": part}
+            else:
+                body["content"] = part
+            try:
+                r = httpx.post(url, headers=headers, json=body, timeout=10)
+                j = r.json()
+                err = j.get("err_code", j.get("code", 0))
+                if err not in (0, None) or not j.get("id"):
+                    LOG.error("QQ 机器人推送失败：%s", j)
+                    return False
+            except Exception as e:
+                LOG.error("QQ 机器人推送异常：%s", e)
+                return False
+        return True
+
+    @staticmethod
+    def _split_qq(content: str, size: int) -> list:
+        """按行切分，尽量不把同一行截成两段；单行超长再按字数切。"""
+        parts, buf = [], ""
+        for line in str(content or "").split("\n"):
+            while len(line) > size:
+                if buf:
+                    parts.append(buf)
+                    buf = ""
+                parts.append(line[:size])
+                line = line[size:]
+            if buf and len(buf) + len(line) + 1 > size:
+                parts.append(buf)
+                buf = ""
+            buf = f"{buf}\n{line}" if buf else line
+        if buf or not parts:
+            parts.append(buf)
+        return parts
 
     def price_change(self, watch: dict, old_low, new_low: int,
                      flights: list, prev: list = None) -> str:
@@ -360,7 +470,7 @@ class Notifier:
                                           flights, prev) or []))
             return True
         if not self.enabled:
-            LOG.warning("未启用任何通知渠道（检查开关与 webhook/应用配置），"
+            LOG.warning("未启用任何通知渠道（检查开关与 webhook/应用/QQ 配置），"
                         "跳过推送")
             return False
         arts = self._build_news(watch, old_low, new_low, flights, prev)
@@ -376,6 +486,11 @@ class Notifier:
         if self.webhook_ready:
             chans.append("群机器人")
             ok = self._send_webhook_news(arts) and ok
+        if self.qq_ready:
+            # QQ 官方机器人没有企微 news 卡片，按纯文本推送同一份变价内容
+            chans.append("QQ机器人")
+            ok = self._send_qq(self.price_change(
+                watch, old_low, new_low, flights, prev)) and ok
         LOG.info("推送渠道：%s", " + ".join(chans))
         if not ok:
             LOG.warning("图文消息推送失败，回退纯文本重试")

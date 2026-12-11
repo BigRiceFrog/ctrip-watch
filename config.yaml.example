@@ -13,12 +13,17 @@ poll:
   jitter_minutes: 5      # 随机抖动，避免固定节奏触发风控
 
 notify:
-  type: wecom            # 企业微信通知（webhook 与自建应用可任选其一，也可同时配置）
-  webhook: ""            # 群设置→群机器人→添加「自定义机器人」后复制的 URL
-  corp_id: ""            # 自建应用：企业微信→我的企业→企业ID
-  agent_id: ""           # 自建应用：应用管理→应用→AgentId
-  app_secret: ""         # 自建应用：应用管理→应用→Secret
-  touser: "@all"         # 应用接收人：@all 或成员账号，多个用 | 分隔
-  msg_type: text         # 应用消息格式：text / markdown
+  type: wecom            # 通知渠道（实际以页面每用户设置里的开关为准）
+  webhook: ""            # 企微群设置→群机器人→添加「自定义机器人」后复制的 URL
+  corp_id: ""            # 企微自建应用：企业微信→我的企业→企业ID
+  agent_id: ""           # 企微自建应用：应用管理→应用→AgentId
+  app_secret: ""         # 企微自建应用：应用管理→应用→Secret
+  touser: "@all"         # 企微应用接收人：@all 或成员账号，多个用 | 分隔
+  msg_type: text         # 消息格式：text / markdown（card 仅对企微生效）
+  use_qq: false          # QQ 官方机器人默认关闭，页面勾选后生效
+  qq_app_id: ""          # QQ 开放平台 → 机器人 → AppID
+  qq_app_secret: ""      # QQ 开放平台 → 机器人 → AppSecret
+  qq_recv_type: group    # group=群聊 / c2c=私聊
+  qq_recv_id: ""         # 群 openid 或用户 openid（从机器人收到的消息事件取）
   min_change: 0          # 最低价较上次推送变动 ≥ 该金额（元）才再推；0=有变即推，相同不推
   mock: false            # true=只打日志不真发（本机验证用）

@@ -158,12 +158,27 @@ opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:6
     <label class=mut>群机器人 webhook</label>
     <input id="c-hook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...（可与上方应用同时使用）" style="flex:1;min-width:260px">
   </div>
+  <div class="row" style="margin-bottom:10px">
+    <label class=mut><input id="c-uqq" type="checkbox" style="vertical-align:middle"> 启用 QQ 官方机器人</label>
+    <label class=mut>接收方式</label>
+    <select id="c-qqtype"><option value="group">群聊（group_openid）</option><option value="c2c">私聊（user_openid）</option></select>
+  </div>
+  <div class="row" style="margin-bottom:10px">
+    <label class=mut>QQ 机器人 AppID</label>
+    <input id="c-qqapp" placeholder="QQ 开放平台 → 机器人 → AppID" style="width:240px">
+    <label class=mut>AppSecret</label>
+    <input id="c-qqsecret" type="password" placeholder="机器人 AppSecret" style="flex:1;min-width:220px">
+  </div>
+  <div class="row" style="margin-bottom:10px">
+    <label class=mut>接收者 OpenID</label>
+    <input id="c-qqrecv" placeholder="群 openid 或用户 openid（从机器人收到的消息事件里取）" style="flex:1;min-width:260px">
+  </div>
   <div class="row">
     <label class=mut><input id="c-mock" type="checkbox" style="vertical-align:middle"> 仅打日志不真发(mock)</label>
     <button onclick="saveConfig()">保存设置</button>
     <span id="cmsg" class="mut"></span>
   </div>
-  <div class="mut" style="margin-top:8px">上方两个开关控制实际使用哪些渠道：都勾=两边都发，只勾一个=只发那一个（未勾的即使填了地址也不会发）。「格式」对两种渠道都生效（图文消息=MP 同款卡片样式，个人微信也能正常渲染）。webhook：群设置 → 群机器人 → 添加「自定义机器人」。应用：管理后台创建自建应用后，在「接收消息 → 设置API接收」填回调地址 <b id="c-cb">https://你的域名/wecom/callback/你的用户ID</b>，Token / EncodingAESKey 填到上方两个框（每个用户独立，AESKey 为 43 位）；校验通过后在同一弹窗配置企业可信IP。「站点地址」填你的 DDNS/反代地址，卡片点击即可跳到对应关注的历史页。</div>
+  <div class="mut" style="margin-top:8px">上方两个开关控制实际使用哪些渠道：都勾=两边都发，只勾一个=只发那一个（未勾的即使填了地址也不会发）。「格式」对两种渠道都生效（图文消息=MP 同款卡片样式，个人微信也能正常渲染）。webhook：群设置 → 群机器人 → 添加「自定义机器人」。应用：管理后台创建自建应用后，在「接收消息 → 设置API接收」填回调地址 <b id="c-cb">https://你的域名/wecom/callback/你的用户ID</b>，Token / EncodingAESKey 填到上方两个框（每个用户独立，AESKey 为 43 位）；校验通过后在同一弹窗配置企业可信IP。「站点地址」填你的 DDNS/反代地址，卡片点击即可跳到对应关注的历史页。<br>QQ 官方机器人：在 <a href="https://q.qq.com" target="_blank" rel="noopener">QQ 开放平台</a> 创建机器人拿到 AppID / AppSecret，把机器人拉进群后 @ 它一条消息，从服务端的 <code>GROUP_AT_MESSAGE_CREATE</code> 事件里取 <code>group_openid</code>（私聊则是 <code>C2C_MESSAGE_CREATE</code> 里的 <code>user_openid</code>）填到「接收者 OpenID」。QQ 渠道默认关闭，勾选开关才会推送；QQ 不支持企微图文卡片，卡片格式下会按纯文本推送同一份内容。</div>
 </section>
 
 <section id="detail" style="display:none">
@@ -281,9 +296,10 @@ async function refreshState(){
       c.className='chip '+(st.logged_in?'ok':'bad');
     }
     const cn=$('chip-notify');
+    const chans=s.notify_channels||[];
     if(!s.notify_enabled&&!s.notify_mock){cn.textContent='通知：未配置';cn.className='chip warn';}
-    else if(s.notify_mock){cn.textContent='通知：mock';cn.className='chip warn';}
-    else{cn.textContent='通知：企业微信';cn.className='chip ok';}
+    else if(s.notify_mock){cn.textContent='通知：mock'+(chans.length?'（'+chans.join('+')+'）':'');cn.className='chip warn';}
+    else{cn.textContent='通知：'+(chans.join('+')||'已配置');cn.className='chip ok';}
     let cp=$('chip-poll');
     if(!cp){cp=document.createElement('span');cp.className='chip';cp.id='chip-poll';$('chip-notify').after(cp);}
     cp.textContent=`轮询：${s.interval_minutes} 分钟`;
@@ -308,7 +324,7 @@ async function startLogin(){
 
 async function notifyTest(){
   try{const r=await j('/api/notify/test',{method:'POST'});
-    $('msg').textContent=r.ok?(r.mock?'已 mock 推送（见服务端日志）':'测试消息已推送，请查收'):'推送失败，检查企业ID/Secret/AgentId 或 webhook';}
+    $('msg').textContent=r.ok?(r.mock?'已 mock 推送（见服务端日志）':'测试消息已推送，请查收'):'推送失败，检查企业ID/Secret/AgentId、webhook 或 QQ 机器人配置';}
   catch(e){$('msg').textContent='失败：'+e.message}
 }
 
@@ -322,6 +338,9 @@ async function loadConfig(){
     $('c-url').value=c.web_url||'';
     $('c-wtoken').value=c.wecom_token||'';$('c-waeskey').value=c.wecom_aes_key||'';
     $('c-uhook').checked=c.use_webhook!==false;$('c-uapp').checked=c.use_app!==false;
+    $('c-uqq').checked=!!c.use_qq;$('c-qqtype').value=c.qq_recv_type||'group';
+    $('c-qqapp').value=c.qq_app_id||'';$('c-qqsecret').value=c.qq_app_secret||'';
+    $('c-qqrecv').value=c.qq_recv_id||'';
     if(c.callback_path)$('c-cb').textContent=location.origin+c.callback_path;
     $('c-mock').checked=!!c.mock;}catch(e){}
 }
@@ -336,6 +355,9 @@ async function saveConfig(){
     wecom_token:$('c-wtoken').value.trim(),
     wecom_aes_key:$('c-waeskey').value.trim(),
     use_webhook:$('c-uhook').checked,use_app:$('c-uapp').checked,
+    use_qq:$('c-uqq').checked,qq_recv_type:$('c-qqtype').value,
+    qq_app_id:$('c-qqapp').value.trim(),qq_app_secret:$('c-qqsecret').value.trim(),
+    qq_recv_id:$('c-qqrecv').value.trim(),
     mock:$('c-mock').checked};
   try{await j('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     $('cmsg').textContent='已保存并生效';refreshState();}
