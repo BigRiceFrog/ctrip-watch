@@ -325,14 +325,13 @@ class Notifier:
                 return False
         return True
 
-    def _send_qq(self, text: str, force_md: bool = False) -> bool:
+    def _send_qq(self, text: str) -> bool:
         """QQ 官方机器人发消息：支持群聊 / 私聊，文本或 Markdown。
 
         msg_type=0 用 content；msg_type=2 用 markdown.content，
         两者不能同时有值。QQ 不认识企微的 <font color>，需先清洗。
-        force_md=1 时无视全局 msg_type 强制走 Markdown（card 格式下的 QQ 专用图文）。
         """
-        md = force_md or self.msg_type == "markdown"
+        md = self.msg_type == "markdown"
         content = _qq_md(text) if md else _strip_md(text)
         scene = "groups" if self.qq_recv_type == "group" else "users"
         url = (f"{_QQ_API}/v2/{scene}/"
@@ -344,38 +343,22 @@ class Notifier:
             return False
         headers = {"Authorization": f"QQBot {tok}",
                    "Content-Type": "application/json; charset=utf-8"}
-        for part in self._split_qq(content, 1800 if md else 1000):
-            if not self._send_qq_part(url, headers, part, md):
+        for part in self._split_qq(content, 1200 if md else 1000):
+            body = {"msg_type": 2 if md else 0}
+            if md:
+                body["markdown"] = {"content": part}
+            else:
+                body["content"] = part
+            try:
+                r = httpx.post(url, headers=headers, json=body, timeout=10)
+                j = r.json()
+                err = j.get("err_code", j.get("code", 0))
+                if err not in (0, None) or not j.get("id"):
+                    LOG.error("QQ 机器人推送失败：%s", j)
+                    return False
+            except Exception as e:
+                LOG.error("QQ 机器人推送异常：%s", e)
                 return False
-        return True
-
-    def _send_qq_part(self, url: str, headers: dict, content: str,
-                      md: bool, depth: int = 0) -> bool:
-        """发送单段；若官方报 40054007 长度超限则按行二分重试。"""
-        body = {"msg_type": 2 if md else 0}
-        if md:
-            body["markdown"] = {"content": content}
-        else:
-            body["content"] = content
-        try:
-            r = httpx.post(url, headers=headers, json=body, timeout=10)
-            j = r.json()
-            err = j.get("err_code", j.get("code", 0))
-            if err == 40054007 and depth < 3 and "\n" in content:
-                lines = content.split("\n")
-                mid = len(lines) // 2
-                LOG.warning("QQ 消息长度超限，拆为两段重发（%d+%d 行）",
-                            mid, len(lines) - mid)
-                return (self._send_qq_part(
-                    url, headers, "\n".join(lines[:mid]), md, depth + 1)
-                    and self._send_qq_part(
-                        url, headers, "\n".join(lines[mid:]), md, depth + 1))
-            if err not in (0, None) or not j.get("id"):
-                LOG.error("QQ 机器人推送失败：%s", j)
-                return False
-        except Exception as e:
-            LOG.error("QQ 机器人推送异常：%s", e)
-            return False
         return True
 
     @staticmethod
@@ -504,11 +487,10 @@ class Notifier:
             chans.append("群机器人")
             ok = self._send_webhook_news(arts) and ok
         if self.qq_ready:
-            # QQ 无 news 卡片，用带航司 logo 的 Markdown 模拟图文混排；
-            # 企微应用 / 群机器人的 news 推送路径保持原样
+            # QQ 官方机器人没有企微 news 卡片，按纯文本推送同一份变价内容
             chans.append("QQ机器人")
-            ok = self._send_qq(self._build_qq_md(
-                watch, old_low, new_low, flights, prev), force_md=True) and ok
+            ok = self._send_qq(self.price_change(
+                watch, old_low, new_low, flights, prev)) and ok
         LOG.info("推送渠道：%s", " + ".join(chans))
         if not ok:
             LOG.warning("图文消息推送失败，回退纯文本重试")
@@ -642,63 +624,6 @@ class Notifier:
                 "picurl": _logo(f),
             })
         return arts
-
-    def _build_qq_md(self, watch: dict, old_low, new_low, flights: list,
-                     prev: list) -> str:
-        """构造 QQ 专用 Markdown：标题 + 内嵌航司 logo 的紧凑航班列表。
-
-        QQ 官方机器人没有企微 news 卡片类型，用 Markdown 内嵌公网 logo
-        模拟「图文混排」。每条航班压在一行、用 · 分隔，避免 QQ 渲染时把
-        涨跌标记拆到下一行（截图里 ↓20 独占一行的难看排版）。
-        企微的 _build_news / 图文推送完全不走这里。
-        """
-        plat = str(watch.get("platform", "ctrip")).lower()
-        label, basis = _PLAT.get(plat, ("携程", "含税"))
-        route = f"{_city(watch['from_code'])}→{_city(watch['to_code'])}"
-        date = str(watch.get("dep_date", ""))
-        if old_low is None:
-            price_line = f"当前最低价 ¥{new_low}"
-        else:
-            diff = int(new_low) - int(old_low)
-            arrow = (f"↓{abs(diff)}" if diff < 0
-                     else f"↑{diff}" if diff > 0 else "持平")
-            price_line = f"最低价 ¥{int(old_low)}→¥{new_low}（{arrow}）"
-
-        exact, bycode, bygroup = prev_index(prev)
-        top = sorted(flights, key=lambda f: f["price"])
-        base = str(self.web_url or "").rstrip("/")
-        url = f"{base}/#watch/{watch['id']}" if base else ""
-        lines = [
-            "# ✈️ 机票价格提醒",
-            f"[{label}] {route} {date}（{basis}）",
-            price_line,
-            "",
-        ]
-        for f in top:
-            old = old_price(f, exact, bycode, bygroup)
-            if old is None:
-                tag = " 🆕"
-            elif f["price"] < old:
-                tag = f" ↓{int(old - f['price'])}"
-            elif f["price"] > old:
-                tag = f" ↑{int(f['price'] - old)}"
-            else:
-                tag = ""
-            d, a = _ap(f.get("dep_ap")), _ap(f.get("arr_ap"))
-            cross = " +1天" if f.get("cross") else ""
-            name = str(f.get("airline", "") or "")
-            code = str(f.get("code", "") or "").upper()
-            logo = f"{base}/logos/{code[:2]}.png" if base and code else ""
-            img = f"![{name or code} #32px]({logo}) " if logo else ""
-            # 一条航班压成一行：涨跌紧贴价格、时刻用 · 分隔。
-            # 不能用「换行 + 全角空格缩进」，QQ markdown 会把它们拆成
-            # 独立段落，导致 ↓20 单独一行、时刻行错位、内容被切断。
-            lines.append(
-                f"{img}**{name} {code}** ¥{f['price']}{tag} · "
-                f"{f['dep']} {d}→{f['arr']} {a}{cross}")
-        if url:
-            lines += ["", f"[查看关注详情]({url})"]
-        return "\n".join(lines)
 
 
 def _ap(name: str) -> str:
