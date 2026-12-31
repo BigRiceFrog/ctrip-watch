@@ -126,6 +126,11 @@ def write_state(platform: str, uid: int, **kw):
     os.replace(tmp, state_path(platform, uid))
 
 
+def mark_logged_out(platform: str, uid: int):
+    """查询被登录墙拦截时失效本地登录态，避免页面继续显示假的“已登录”。"""
+    write_state(platform, uid, logged_in=False, logged_out_at=time.time())
+
+
 def has_auth_cookie(ctx, name: str, domain: str) -> bool:
     """profile 里是否已有该平台登录凭证。"""
     try:
@@ -162,8 +167,9 @@ class LoginRelay:
             return "登录中继已在运行"
         if self.running():
             return "其他登录进行中，请稍后再试"
-        if read_state(platform, uid).get("logged_in"):
-            return "已是登录态，无需重新扫码（如需换号可继续扫）"
+        # 不能只凭 login-state.json 的 logged_in 直接拦截：Cookie 可能已过期，
+        # 查询侧撞到登录墙后也可能还没回写状态。这里始终启动中继，
+        # 让用户可以重新扫码换号或续期。
         self.errors[key] = ""
         stop = threading.Event()
         self._stops[key] = stop

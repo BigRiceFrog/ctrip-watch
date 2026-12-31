@@ -99,6 +99,7 @@ class Poller:
                 watch["from_code"], watch["to_code"],
                 watch["dep_date"], session.profile_dir(platform, uid))
         except (ctrip.LoginRequired, fliggy.LoginRequired) as e:
+            session.mark_logged_out(platform, uid)
             store.mark_check(wid, str(e))
             notifier.send(f"⚠️ {label}登录失效：{e}\n"
                           f"请打开监控页面重新扫码（{watch['from_code']}"

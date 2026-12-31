@@ -354,6 +354,7 @@ def api_search(req: SearchReq, request: Request):
     except (ctrip.Busy, fliggy.Busy) as e:
         raise HTTPException(409, str(e))
     except (ctrip.LoginRequired, fliggy.LoginRequired) as e:
+        session.mark_logged_out(p, uid)
         raise HTTPException(401, str(e))
     return {"from": fc, "to": tc, "date": req.date,
             "platform": p, "flights": flights}
